@@ -122,11 +122,23 @@ jobs:
             --lock .work/candidate-lock/sources.lock.json \
             --sha256 "${{ inputs.lock_sha256 }}"
           cp .work/candidate-lock/sources.lock.json sources.lock.json
+      - name: Compute download cache key
+        id: lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Key the cache on the locked components only.  Both the candidate
+          # lock's byte hash and the lock file in git change on every resolve
+          # because of `generated_at`, which made every build redownload all
+          # upstream assets.  The cache only needs to know which files are
+          # needed, not which run produced the lock.
+          key="$(python -m build.lockfile --lock sources.lock.json --content-hash)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
       - name: Restore download cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .work/downloads
-          key: downloads-windows-${{ inputs.lock_sha256 || hashFiles('sources.lock.json') }}
+          key: downloads-windows-${{ steps.lock.outputs.key }}
       - name: Restore Rust build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -211,11 +223,18 @@ jobs:
             --lock .work/candidate-lock/sources.lock.json \
             --sha256 "${{ inputs.lock_sha256 }}"
           cp .work/candidate-lock/sources.lock.json sources.lock.json
+      - name: Compute download cache key
+        id: lock
+        run: |
+          set -euo pipefail
+          # See the windows job: key on locked components, not lock bytes.
+          key="$(python -m build.lockfile --lock sources.lock.json --content-hash)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
       - name: Restore download cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .work/downloads
-          key: downloads-linux-${{ inputs.lock_sha256 || hashFiles('sources.lock.json') }}
+          key: downloads-linux-${{ steps.lock.outputs.key }}
       - name: Restore Rust build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

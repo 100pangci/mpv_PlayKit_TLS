@@ -207,7 +207,7 @@ class ManifestTests(unittest.TestCase):
         _, components = load_manifests()
         samples = {
             "mpv-windows": "mpv-x86_64-20261021-git-e471496c56.7z",
-            "mpv-linux": "mpv-v0.41.0-1349-gcf764c61d-anylinux-x86_64.AppImage",
+            "mpv-linux": "mpv-v0.42.0-anylinux-x86_64.AppImage",
             "yt-dlp-windows": "yt-dlp.exe",
             "yt-dlp-linux": "yt-dlp_linux",
             "uosc": "uosc.zip",
@@ -273,13 +273,18 @@ class ManifestTests(unittest.TestCase):
         # manifest; only audited safe upstreams are.
         self.assertNotIn("k7-modernanime", components)
 
-    def test_mpv_linux_stable_asset(self) -> None:
+    def test_mpv_linux_pins_a_dated_stable_asset(self) -> None:
         _, components = load_manifests()
-        pattern = re.compile(components["mpv-linux"]["asset"]["pattern"])
-        match = pattern.match("mpv-v0.41.0-anylinux-x86_64.AppImage")
-        self.assertIsNotNone(match)
-        self.assertEqual(match.group("version"), "v0.41.0")
-        self.assertIsNone(match.group("commit"))
+        component = components["mpv-linux"]
+        locked = read_json(ROOT / "sources.lock.json")["components"]["mpv-linux"]
+        pattern = re.compile(component["asset"]["pattern"])
+
+        self.assertEqual(component["release"], {"mode": "latest"})
+        self.assertEqual(locked["release_mode"], "latest")
+        self.assertRegex(locked["release_tag"], r"^v\d+\.\d+\.\d+@\d{4}-\d{2}-\d{2}_\d+$")
+        self.assertEqual(locked["release_tag"].split("@", 1)[0], locked["version"])
+        self.assertRegex(locked["asset_name"], pattern)
+        self.assertNotRegex("mpv-v0.42.0-169-gb7339522c-anylinux-x86_64.AppImage", pattern)
 
     def test_strict_template(self) -> None:
         with self.assertRaises(Exception):
@@ -2370,7 +2375,249 @@ class LicensePinningTests(unittest.TestCase):
                 resolve_component(self._component())
 
 
+class RobustnessTests(unittest.TestCase):
+    """The build must fail loudly but survive transient upstream problems."""
+
+    def test_stable_appimage_pins_player_and_packaging_licenses(self) -> None:
+        from build.upstream import resolve_component
+
+        _, components = load_manifests()
+        release = {
+            "tag_name": "v0.42.0@2026-11-07_1794059289",
+            "html_url": "https://example.invalid/r",
+            "published_at": "2026-11-07T00:00:00Z",
+            "assets": [
+                {
+                    "name": "mpv-v0.42.0-anylinux-x86_64.AppImage",
+                    "id": 1,
+                    "url": "https://api.example.invalid/assets/1",
+                    "browser_download_url": "https://example.invalid/mpv.AppImage",
+                    "size": 10,
+                    "digest": "sha256:" + "b" * 64,
+                }
+            ],
+        }
+        player_commit = "d" * 40
+        packaging_commit = "e" * 40
+        with (
+            mock.patch("build.upstream.get_release", return_value=release) as get_release,
+            mock.patch(
+                "build.upstream.github_json",
+                side_effect=[{"sha": player_commit}, {"sha": packaging_commit}],
+            ) as github_json,
+            mock.patch("build.upstream.download_raw", return_value=b"license\n"),
+        ):
+            locked = resolve_component(components["mpv-linux"])
+        get_release.assert_called_once_with("pkgforge-dev/mpv-AppImage", "latest", None)
+        self.assertEqual(
+            github_json.call_args_list,
+            [
+                mock.call("https://api.github.com/repos/mpv-player/mpv/commits/v0.42.0"),
+                mock.call(
+                    "https://api.github.com/repos/pkgforge-dev/mpv-AppImage/commits/"
+                    "v0.42.0%402026-11-07_1794059289"
+                ),
+            ],
+        )
+        self.assertEqual(locked["version"], "v0.42.0")
+        self.assertEqual(locked["commit"], player_commit)
+        self.assertEqual(
+            {item["path"]: item["commit"] for item in locked["license"]["files"]},
+            {"LICENSE": packaging_commit, "LICENSE.GPL": player_commit, "LICENSE.LGPL": player_commit},
+        )
+
+    def _http_error(self, code: int):
+        import io
+        import urllib.error
+
+        return urllib.error.HTTPError(
+            "https://example.invalid/x", code, "boom", {}, io.BytesIO(b"body")
+        )
+
+    def test_missing_asset_is_not_retried(self) -> None:
+        from unittest import mock
+
+        from build.common import BuildError
+        from build.fetch import download
+
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "asset.bin"
+            with mock.patch(
+                "build.fetch.urllib.request.urlopen", side_effect=self._http_error(404)
+            ) as opener, mock.patch("build.fetch.time.sleep") as sleep:
+                with self.assertRaises(BuildError) as context:
+                    download("https://example.invalid/asset.bin", destination)
+            self.assertEqual(opener.call_count, 1)
+            sleep.assert_not_called()
+            # The message must tell the operator what to do next.
+            self.assertIn("build.resolve", str(context.exception))
+            self.assertFalse(destination.exists())
+
+    def test_transient_http_error_is_retried(self) -> None:
+        from unittest import mock
+
+        from build.fetch import download
+
+        payload = b"x" * 64
+
+        class Response:
+            def __init__(self, data: bytes) -> None:
+                self._data = data
+
+            def read(self, size: int = -1) -> bytes:
+                block, self._data = self._data, b""
+                return block
+
+            def __enter__(self) -> "Response":
+                return self
+
+            def __exit__(self, *exc) -> None:
+                return None
+
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "asset.bin"
+            with mock.patch(
+                "build.fetch.urllib.request.urlopen",
+                side_effect=[self._http_error(503), Response(payload)],
+            ) as opener, mock.patch("build.fetch.time.sleep"):
+                digest, size = download("https://example.invalid/asset.bin", destination)
+            self.assertEqual(opener.call_count, 2)
+            self.assertEqual(size, len(payload))
+            self.assertEqual(digest, hashlib.sha256(payload).hexdigest())
+            self.assertEqual(destination.read_bytes(), payload)
+
+    def test_github_request_retries_gateway_errors(self) -> None:
+        from unittest import mock
+
+        from build.common import BuildError
+        from build.upstream import github_request
+
+        with mock.patch(
+            "build.upstream.urllib.request.urlopen", side_effect=self._http_error(502)
+        ) as opener, mock.patch("build.upstream.time.sleep"):
+            with self.assertRaises(BuildError):
+                github_request("https://api.github.com/x", retries=3)
+        self.assertEqual(opener.call_count, 3)
+
+    def test_github_request_does_not_retry_client_errors(self) -> None:
+        from unittest import mock
+
+        from build.common import BuildError
+        from build.upstream import github_request
+
+        with mock.patch(
+            "build.upstream.urllib.request.urlopen", side_effect=self._http_error(403)
+        ) as opener, mock.patch("build.upstream.time.sleep") as sleep:
+            with self.assertRaises(BuildError):
+                github_request("https://api.github.com/x")
+        self.assertEqual(opener.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_cli_reports_build_error_without_traceback(self) -> None:
+        import contextlib
+        import io
+
+        from build.common import BuildError, run_cli
+
+        def broken() -> int:
+            raise BuildError("upstream asset no longer exists")
+
+        stderr = io.StringIO()
+        with self.assertRaises(SystemExit) as context:
+            with contextlib.redirect_stderr(stderr):
+                run_cli(broken)
+        self.assertEqual(context.exception.code, 2)
+        self.assertIn("upstream asset no longer exists", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
+    def test_cli_passes_through_result_codes(self) -> None:
+        from build.common import run_cli
+
+        with self.assertRaises(SystemExit) as context:
+            run_cli(lambda: 1)
+        self.assertEqual(context.exception.code, 1)
+
+    def test_workflow_cache_key_ignores_lock_timestamp(self) -> None:
+        from build.common import load_yaml
+
+        workflow = load_yaml(ROOT / ".github" / "workflows" / "build.yml")
+        for platform in ("windows-x64", "linux-x64"):
+            steps = workflow["jobs"][platform]["steps"]
+            restore = next(
+                step for step in steps if step.get("name") == "Restore download cache"
+            )
+            key = restore["with"]["key"]
+            self.assertIn("steps.lock.outputs.key", key, platform)
+            # Both the lock file bytes and the candidate lock's hash change on
+            # every resolve, so neither may appear in the cache key.
+            self.assertNotIn("hashFiles('sources.lock.json')", key, platform)
+            self.assertNotIn("inputs.lock_sha256", key, platform)
+            # The key must be computed after the candidate lock is installed.
+            names = [step.get("name") for step in steps]
+            self.assertLess(
+                names.index("Install verified candidate lock"),
+                names.index("Compute download cache key"),
+                platform,
+            )
+            compute = next(
+                step for step in steps if step.get("name") == "Compute download cache key"
+            )
+            self.assertIn("--content-hash", compute["run"], platform)
+
+
 class LockfileTests(unittest.TestCase):
+    def test_content_hash_ignores_generated_at(self) -> None:
+        from build.lockfile import content_hash, verify_lock_file
+
+        with tempfile.TemporaryDirectory() as temporary:
+            first = Path(temporary) / "a.json"
+            second = Path(temporary) / "b.json"
+            first.write_text(
+                json.dumps({"generated_at": "2026-01-01T00:00:00Z", "components": {"x": {"a": 1}}}),
+                encoding="utf-8",
+            )
+            second.write_text(
+                json.dumps({"generated_at": "2026-02-02T00:00:00Z", "components": {"x": {"a": 1}}}),
+                encoding="utf-8",
+            )
+            # The file bytes differ, so the exact-byte gate still distinguishes
+            # them; the cache key must not, or every resolve would miss.
+            self.assertNotEqual(sha256_file(first), sha256_file(second))
+            self.assertEqual(content_hash(first), content_hash(second))
+            third = Path(temporary) / "c.json"
+            third.write_text(
+                json.dumps({"generated_at": "2026-01-01T00:00:00Z", "components": {"x": {"a": 2}}}),
+                encoding="utf-8",
+            )
+            self.assertNotEqual(content_hash(first), content_hash(third))
+
+    def test_content_hash_cli_prints_key(self) -> None:
+        import contextlib
+        import io
+
+        from build.lockfile import content_hash, main
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "sources.lock.json"
+            path.write_text('{"components": {}}\n', encoding="utf-8")
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                self.assertEqual(main(["--lock", str(path), "--content-hash"]), 0)
+            self.assertEqual(buffer.getvalue().strip(), content_hash(path))
+
+    def test_sha256_flag_is_required_without_content_hash(self) -> None:
+        import contextlib
+        import io
+
+        from build.lockfile import main
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "sources.lock.json"
+            path.write_text('{"components": {}}\n', encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    main(["--lock", str(path)])
+
     def test_verified_bytes_match(self) -> None:
         from build.lockfile import verify_lock_file
 
@@ -2528,7 +2775,7 @@ class PlatformMpvTests(unittest.TestCase):
                     "platforms": ["windows-x64"],
                 },
                 "mpv-linux": {
-                    "version": "v0.41.0-1373-g9e2ed65eb",
+                    "version": "v0.42.0",
                     "commit": "b" * 40,
                     "provides": "mpv",
                     "platforms": ["linux-x64"],
@@ -2696,10 +2943,10 @@ class ReleaseManifestTests(unittest.TestCase):
                     "license": {"spdx": "GPL-2.0-or-later", "files": []},
                 },
                 "mpv-linux": {
-                    "version": "v0.41.0-1373-g9e2ed65eb",
+                    "version": "v0.42.0",
                     "commit": "b" * 40,
                     "upstream": "pkgforge-dev/mpv-AppImage",
-                    "release_tag": "nightly",
+                    "release_tag": "v0.42.0@2026-11-07_1794059289",
                     "release_url": "https://example.invalid/linux",
                     "asset_name": "mpv.AppImage",
                     "sha256": "2" * 64,
@@ -2732,7 +2979,7 @@ class ReleaseManifestTests(unittest.TestCase):
             "windows-x64", "mpv-windows", "20261021-git-e471496c56", "a" * 40, "1" * 64
         )
         linux_manifest = self._embedded(
-            "linux-x64", "mpv-linux", "v0.41.0-1373-g9e2ed65eb", "b" * 40, "2" * 64
+            "linux-x64", "mpv-linux", "v0.42.0", "b" * 40, "2" * 64
         )
         with zipfile.ZipFile(dist / f"{windows_top}.zip", "w") as archive:
             archive.writestr(f"{windows_top}/manifest.json", json.dumps(windows_manifest))
@@ -2771,12 +3018,12 @@ class ReleaseManifestTests(unittest.TestCase):
             linux = manifest["platforms"]["linux-x64"]
             self.assertEqual(windows["mpv_version"], "20261021-git-e471496c56")
             self.assertEqual(windows["mpv_commit"], "a" * 40)
-            self.assertEqual(linux["mpv_version"], "v0.41.0-1373-g9e2ed65eb")
+            self.assertEqual(linux["mpv_version"], "v0.42.0")
             self.assertEqual(linux["mpv_commit"], "b" * 40)
             self.assertNotEqual(windows["mpv_commit"], linux["mpv_commit"])
             notes = (root / "release" / "release-notes.md").read_text(encoding="utf-8")
             self.assertIn("20261021-git-e471496c56", notes)
-            self.assertIn("v0.41.0-1373-g9e2ed65eb", notes)
+            self.assertIn("v0.42.0", notes)
 
     def test_release_rejects_a_package_from_another_commit(self) -> None:
         from build.common import BuildError

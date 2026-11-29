@@ -5,7 +5,7 @@
 | id | 上游 | Release | 资产匹配 | 版本模板 | 安装结果 |
 | --- | --- | --- | --- | --- | --- |
 | `mpv-windows` | `shinchiro/mpv-winbuild-cmake` | latest | `^mpv-x86_64-(?P<date>\d{8})-git-(?P<commit>[0-9a-f]+)\.7z$` | `{date}-git-{commit}` | `mpv.exe`, `mpv.com`, `d3dcompiler_43.dll` |
-| `mpv-linux` | `pkgforge-dev/mpv-AppImage` | tag `nightly` | `^mpv-(?P<version>v[0-9][^-]*(?:-\d+-g(?P<commit>[0-9a-f]+))?)-anylinux-x86_64\.AppImage$` | `{version}` | `mpv/`（AppDir） |
+| `mpv-linux` | `pkgforge-dev/mpv-AppImage` | latest | `^mpv-(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)-anylinux-x86_64\.AppImage$` | `{version}` | `mpv/`（AppDir） |
 | `yt-dlp-windows` | `yt-dlp/yt-dlp` | latest | `^yt-dlp\.exe$` | `{release_tag}` | `yt-dlp.exe` |
 | `yt-dlp-linux` | `yt-dlp/yt-dlp` | latest | `^yt-dlp_linux$` | `{release_tag}` | `yt-dlp` |
 | `uosc` | `tomasklaen/uosc` | latest | `^uosc\.zip$` | `{release_tag}` | `portable_config/scripts/uosc/`, `portable_config/fonts/` |
@@ -29,10 +29,17 @@
 ## Release 选择
 
 - `mode: latest`：`GET /repos/{repo}/releases/latest`，不会把 prerelease 当作最新。
-- `mode: tag`：`GET /repos/{repo}/releases/tags/{tag}`。Linux mpv 固定跟随
-  `nightly`，因为 pkgforge 的 nightly 资产包含当前 mpv master 构建。
+- `mode: tag`：`GET /repos/{repo}/releases/tags/{tag}`。
 - 若上游改变资产命名，解析会失败而不是悄悄使用旧文件；需要更新
   `manifests/*.yml` 的正则后重新生成 lock。
+
+Linux mpv 使用 `mode: latest` 跟随 pkgforge 的稳定发布。每次稳定发布使用独立的
+日期 tag，例如 `v0.42.0@2026-11-07_1794059289`。`sources.lock.json` 记录该 tag 下
+的具体 AppImage 地址和 SHA-256，因此后续稳定构建会使用新的下载地址。滚动
+`nightly` 共用一个 tag，发布新构建时会移除旧资产，旧锁随即返回 HTTP 404。
+
+稳定资产名中的版本对应 `mpv-player/mpv` 的 tag。解析器用该 tag 查找完整提交，
+并把 mpv 许可证固定到同一提交。AppImage 打包器的许可证固定到 pkgforge 的日期 tag 所指向的提交。
 
 ## 原始文件（GLSL、Lua 与配置）
 

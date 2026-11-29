@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .common import PLATFORM_OS, ROOT, fail, log
+from .common import PLATFORM_OS, ROOT, fail, log, run_cli
 
 FATAL_PATTERNS = re.compile(
     r"(Error parsing option|Failed to parse|script error|Lua error|"
@@ -160,4 +160,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)

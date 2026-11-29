@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import zipfile
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Sequence
@@ -62,6 +63,25 @@ def log(message: str) -> None:
 
 def fail(message: str) -> None:
     raise BuildError(message)
+
+
+def run_cli(main: Callable[[], int]) -> None:
+    """Run a command's main() and turn build failures into a clean exit.
+
+    Without this every failed CI step printed a Python traceback, which buries
+    the actual reason.  Exit 2 marks a build/verification failure so it stays
+    distinct from a command that reports a result through its exit code (for
+    example `build.resolve --check` returning 1 for "pins changed").
+    """
+    try:
+        code = main()
+    except BuildError as error:
+        print(f"error: {error}", file=sys.stderr, flush=True)
+        raise SystemExit(2)
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr, flush=True)
+        raise SystemExit(130)
+    raise SystemExit(code)
 
 
 def is_platform_selected(component: dict[str, Any], platform: str) -> bool:

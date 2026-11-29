@@ -2499,16 +2499,16 @@
       "version": "v1.530"
     },
     "mpv-linux": {
-      "api_url": "https://api.github.com/repos/pkgforge-dev/mpv-AppImage/releases/assets/767954218",
-      "asset_id": 767954218,
-      "asset_name": "mpv-v0.42.0-169-gb7339522c-anylinux-x86_64.AppImage",
-      "commit": "b7339522cd979ec3dd75b82e920577bc533fddea",
+      "api_url": "https://api.github.com/repos/pkgforge-dev/mpv-AppImage/releases/assets/720832570",
+      "asset_id": 720832570,
+      "asset_name": "mpv-v0.42.0-anylinux-x86_64.AppImage",
+      "commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
       "id": "mpv-linux",
       "kind": "binary",
       "license": {
         "files": [
           {
-            "commit": "a0a5b9bd834af986d37f658ed82056d9968aad34",
+            "commit": "953226d87422e9ef2307afacd2e049b1ee0a7f56",
             "license": "GPL-3.0-or-later",
             "path": "LICENSE",
             "repository": "pkgforge-dev/mpv-AppImage",
@@ -2516,10 +2516,10 @@
             "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
             "size": 35149,
             "source_path": "LICENSE",
-            "url": "https://raw.githubusercontent.com/pkgforge-dev/mpv-AppImage/a0a5b9bd834af986d37f658ed82056d9968aad34/LICENSE"
+            "url": "https://raw.githubusercontent.com/pkgforge-dev/mpv-AppImage/953226d87422e9ef2307afacd2e049b1ee0a7f56/LICENSE"
           },
           {
-            "commit": "b7339522cd979ec3dd75b82e920577bc533fddea",
+            "commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
             "license": "GPL-2.0-or-later",
             "path": "LICENSE.GPL",
             "repository": "mpv-player/mpv",
@@ -2527,10 +2527,10 @@
             "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
             "size": 17984,
             "source_path": "LICENSE.GPL",
-            "url": "https://raw.githubusercontent.com/mpv-player/mpv/b7339522cd979ec3dd75b82e920577bc533fddea/LICENSE.GPL"
+            "url": "https://raw.githubusercontent.com/mpv-player/mpv/b0841e8c4d156b8403dc1876c4cbd9011eb583f3/LICENSE.GPL"
           },
           {
-            "commit": "b7339522cd979ec3dd75b82e920577bc533fddea",
+            "commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
             "license": "LGPL-2.1-or-later",
             "path": "LICENSE.LGPL",
             "repository": "mpv-player/mpv",
@@ -2538,7 +2538,7 @@
             "sha256": "72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9",
             "size": 26410,
             "source_path": "LICENSE.LGPL",
-            "url": "https://raw.githubusercontent.com/mpv-player/mpv/b7339522cd979ec3dd75b82e920577bc533fddea/LICENSE.LGPL"
+            "url": "https://raw.githubusercontent.com/mpv-player/mpv/b0841e8c4d156b8403dc1876c4cbd9011eb583f3/LICENSE.LGPL"
           }
         ],
         "parts": [
@@ -2562,15 +2562,15 @@
         "linux-x64"
       ],
       "provides": "mpv",
-      "published_at": "2026-11-19T14:15:07Z",
-      "release_mode": "tag",
-      "release_tag": "nightly",
-      "release_url": "https://github.com/pkgforge-dev/mpv-AppImage/releases/tag/nightly",
-      "sha256": "706975a1a696447ea80e181394b8e52a99667af3ec6d75c813e4cd7d0de52cbd",
-      "size": 31227189,
+      "published_at": "2026-11-07T13:48:12Z",
+      "release_mode": "latest",
+      "release_tag": "v0.42.0@2026-11-07_1794059289",
+      "release_url": "https://github.com/pkgforge-dev/mpv-AppImage/releases/tag/v0.42.0%402026-11-07_1794059289",
+      "sha256": "c9c367a4038e85b8061ecf974521f56692f68df06f3b2cc37990ab1f43ed6203",
+      "size": 31853153,
       "upstream": "pkgforge-dev/mpv-AppImage",
-      "url": "https://github.com/pkgforge-dev/mpv-AppImage/releases/download/nightly/mpv-v0.42.0-169-gb7339522c-anylinux-x86_64.AppImage",
-      "version": "v0.42.0-169-gb7339522c"
+      "url": "https://github.com/pkgforge-dev/mpv-AppImage/releases/download/v0.42.0%402026-11-07_1794059289/mpv-v0.42.0-anylinux-x86_64.AppImage",
+      "version": "v0.42.0"
     },
     "mpv-prescalers": {
       "commit": "b3f0a59d68f33b7162051ea5970a5169558f0ea2",
@@ -3208,8 +3208,8 @@
       "version": "2026.10.26"
     }
   },
-  "generated_at": "2026-11-20T05:18:08Z",
-  "inputs_hash": "bcfe5565530b097b685a982218e3a58630afd920e22802d08fcea5522efdd4c8",
+  "generated_at": "2026-11-29T01:22:11Z",
+  "inputs_hash": "48761ef7e13e1482342f31a3a09c2fd9e3233596721c0d7fca34fdbd146b5979",
   "repository": "100pangci/mpv_PlayKit_TLS",
   "schema": 1
 }

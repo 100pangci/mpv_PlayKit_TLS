@@ -45,18 +45,44 @@ def github_headers(accept: str = "application/vnd.github+json") -> dict[str, str
     return headers
 
 
-def github_request(url: str, *, accept: str = "application/vnd.github+json", timeout: int = 60) -> bytes:
-    request = urllib.request.Request(url, headers=github_headers(accept))
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read()
-    except urllib.error.HTTPError as exc:
-        body = exc.read(2000).decode("utf-8", errors="replace")
-        if exc.code == 404:
-            raise GitHubNotFound(f"GitHub 404: {url}\n{body}") from exc
-        raise BuildError(f"GitHub HTTP {exc.code} for {url}\n{body}") from exc
-    except urllib.error.URLError as exc:
-        raise BuildError(f"GitHub request failed for {url}: {exc}") from exc
+RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+
+
+def github_request(
+    url: str,
+    *,
+    accept: str = "application/vnd.github+json",
+    timeout: int = 60,
+    retries: int = 4,
+) -> bytes:
+    """Fetch a GitHub API URL, retrying transient failures.
+
+    A single 5xx or connection reset in CI previously aborted the whole build.
+    Only transient conditions are retried: 404 stays a `GitHubNotFound` and the
+    other 4xx responses stay fatal because repeating them cannot help.
+    """
+    last_error: Exception | None = None
+    for attempt in range(1, retries + 1):
+        request = urllib.request.Request(url, headers=github_headers(accept))
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.read()
+        except urllib.error.HTTPError as exc:
+            body = exc.read(2000).decode("utf-8", errors="replace")
+            if exc.code == 404:
+                raise GitHubNotFound(f"GitHub 404: {url}\n{body}") from exc
+            error: Exception = BuildError(f"GitHub HTTP {exc.code} for {url}\n{body}")
+            if exc.code not in RETRYABLE_STATUS:
+                raise error from exc
+            last_error = error
+        except urllib.error.URLError as exc:
+            last_error = BuildError(f"GitHub request failed for {url}: {exc}")
+        except TimeoutError as exc:
+            last_error = BuildError(f"GitHub request timed out for {url}: {exc}")
+        if attempt < retries:
+            time.sleep(attempt * 2)
+    assert last_error is not None
+    raise last_error
 
 
 def github_json(url: str) -> Any:
@@ -404,9 +430,8 @@ def resolve_component(
     asset_name = str(asset["name"])
     match = pattern.match(asset_name)
     assert match is not None
-    # Optional groups such as `commit` render as an empty string when the
-    # upstream asset name omits them (for example a stable mpv-linux build).
-    # Unknown placeholders still raise, so template typos stay fatal.
+    # Optional capture groups render as empty strings. Unknown placeholders
+    # still raise so template typos stay fatal.
     groups = {key: value or "" for key, value in match.groupdict().items()}
 
     context: dict[str, Any] = {
@@ -425,6 +450,9 @@ def resolve_component(
             if commit_repository
             else commit_ref
         )
+        # License templates can reuse the resolved commit, including when the
+        # asset name contains a tag instead of a commit hash.
+        context["commit"] = commit
 
     license_info = component["license"]
     license_files = resolve_license_files(

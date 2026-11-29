@@ -5,7 +5,7 @@ import os
 import shutil
 from pathlib import Path
 
-from .common import PLATFORM_OS, ROOT, fail, human_size, log, make_executable, run, sha256_file
+from .common import PLATFORM_OS, ROOT, fail, human_size, log, make_executable, run, run_cli, sha256_file
 
 HELPER_CRATE = ROOT / "updater" / "helper"
 HELPER_NAME = "playkit-updater"
@@ -170,4 +170,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)

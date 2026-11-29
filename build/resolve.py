@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from .common import DEFAULT_LOCK, MANIFEST_DIR, fail, load_manifests, log, now_iso, read_json, write_json
+from .common import DEFAULT_LOCK, MANIFEST_DIR, fail, load_manifests, log, now_iso, read_json, run_cli, write_json
 from .inputs import compute_inputs_hash
 from .upstream import build_lock, lock_hash
 
@@ -98,4 +98,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)

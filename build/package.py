@@ -10,7 +10,7 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-from .common import PLATFORM_ARCHIVE, fail, human_size, log, make_executable, package_basename, package_filename, sha256_file
+from .common import PLATFORM_ARCHIVE, fail, human_size, log, make_executable, package_basename, package_filename, sha256_file, run_cli
 
 FIXED_TIME = (2020, 1, 1, 0, 0, 0)
 
@@ -131,4 +131,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)

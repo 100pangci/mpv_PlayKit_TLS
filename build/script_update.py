@@ -16,6 +16,7 @@ from .common import (
     load_manifests,
     load_yaml,
     log,
+    run_cli,
     validate_raw_target,
 )
 from .shader_update import _emit_manifest, _split_manifest_text, refresh_component
@@ -194,4 +195,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)

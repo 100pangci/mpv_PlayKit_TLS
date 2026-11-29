@@ -15,6 +15,7 @@ from .common import (
     load_manifests,
     log,
     read_json,
+    run_cli,
 )
 from .inputs import compute_inputs_hash
 from .upstream import GitHubNotFound, download_asset_bytes, github_json, list_releases, lock_hash
@@ -251,4 +252,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)

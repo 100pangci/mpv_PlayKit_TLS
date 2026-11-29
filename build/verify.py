@@ -19,6 +19,7 @@ from .common import (
     load_manifests,
     log,
     read_json,
+    run_cli,
     sha256_file,
 )
 from .extract import DEFAULT_REMOVED_HOOKS, hook_is_removed
@@ -648,4 +649,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)

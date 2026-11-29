@@ -271,7 +271,8 @@ uosc 5.13 固定向名为 `thumbfast` 的脚本发送 `thumb` / `clear` 消息�
 
 ### Linux
 
-- 下载 pkgforge-dev 的 `mpv-<version>-anylinux-x86_64.AppImage`。
+- 下载 pkgforge-dev 稳定发布中的 `mpv-<version>-anylinux-x86_64.AppImage`。
+  每次稳定构建使用独立的日期 tag，因此更新发布时会生成新的资产 URL。
 - 优先用 `unsquashfs` 按 squashfs magic 偏移解包；失败时调用 AppImage 自身的
   `--appimage-extract`。
 - 只删除 `self-updater` 与 `get-yt-dlp` 两类 hook，避免 AppImage 运行时自动更新

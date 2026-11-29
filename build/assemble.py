@@ -26,6 +26,7 @@ from .common import (
     package_filename,
     read_json,
     remove_tree,
+    run_cli,
     sha256_file,
     shader_manifest_fields,
     validate_raw_target,
@@ -641,4 +642,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)

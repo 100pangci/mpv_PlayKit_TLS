@@ -59,14 +59,14 @@ components:
     provides: mpv
     upstream: pkgforge-dev/mpv-AppImage
     release:
-      mode: tag
-      tag: nightly
+      # Stable builds get distinct dated tags. The rolling nightly tag replaces
+      # its old assets, breaking the download URLs already recorded in the lock.
+      mode: latest
     asset:
-      # nightly assets embed the mpv master commit in the filename.  The stable
-      # release uses the same pattern without the -<build>-g<commit> suffix.
-      pattern: '^mpv-(?P<version>v[0-9][^-]*(?:-\d+-g(?P<commit>[0-9a-f]+))?)-anylinux-x86_64\.AppImage$'
+      pattern: '^mpv-(?P<version>v[0-9]+\.[0-9]+\.[0-9]+)-anylinux-x86_64\.AppImage$'
       version: '{version}'
-      commit: '{commit}'
+      # The stable filename contains the mpv tag used by the AppImage build.
+      commit: '{version}'
       commit_repository: mpv-player/mpv
     license:
       # The AppImage packaging/runtime and the bundled mpv build carry
@@ -81,8 +81,7 @@ components:
         - license: LGPL-2.1-or-later
           scope: 'LGPL-covered parts of mpv'
       files:
-        # Pin the packaging repository to the commit the nightly tag points at
-        # instead of the moving `main` branch.
+        # Pin the packaging license to the same dated release as the AppImage.
         - path: LICENSE
           license: GPL-3.0-or-later
           repository: pkgforge-dev/mpv-AppImage

@@ -18,6 +18,7 @@ from .common import (
     now_iso,
     package_filename,
     read_json,
+    run_cli,
     sha256_file,
     shader_manifest_fields,
     write_json,
@@ -303,4 +304,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)

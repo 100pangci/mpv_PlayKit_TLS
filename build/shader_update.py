@@ -13,13 +13,14 @@ import yaml
 
 from .common import (
     MANIFEST_DIR,
-    SHADER_MANIFEST_SCHEMA,
     BuildError,
+    SHADER_MANIFEST_SCHEMA,
     fail,
     load_manifests,
     load_yaml,
     log,
     read_json,
+    run_cli,
     sha256_bytes,
     validate_shader_component,
     write_json,
@@ -318,4 +319,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)

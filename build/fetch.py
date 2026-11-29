@@ -17,12 +17,16 @@ from .common import (
     human_size,
     log,
     read_json,
+    run_cli,
     sha256_file,
     write_json,
 )
 from .upstream import FULL_COMMIT
 
 USER_AGENT = "mpv-PlayKit-build/1.0"
+# Status codes worth a second attempt: rate limits and gateway/upstream errors.
+# A 404/410 means the asset is gone for good and is never retried.
+TRANSIENT_STATUS = frozenset({408, 425, 429, 500, 502, 503, 504})
 
 
 def safe_name(value: str) -> str:
@@ -60,17 +64,35 @@ def download(url: str, destination: Path, *, timeout: int = 180, retries: int = 
                 raise BuildError(f"downloaded file is suspiciously small ({size} bytes): {url}")
             os.replace(temporary, destination)
             return digest.hexdigest(), size
+        except urllib.error.HTTPError as exc:
+            last_error = exc
+            _discard(temporary)
+            if exc.code in (404, 410):
+                # The asset is gone, not temporarily unavailable.  Retrying
+                # cannot help; fail with an actionable message instead.
+                raise BuildError(
+                    f"upstream asset no longer exists ({exc.code}): {url}\n"
+                    "The lock names a file the upstream deleted or overwrote. "
+                    "Re-resolve the component (python -m build.resolve --only <id>) "
+                    "and pin an immutable release."
+                ) from exc
+            if exc.code not in TRANSIENT_STATUS:
+                raise BuildError(f"failed to download {url}: {exc}") from exc
         except Exception as exc:  # noqa: BLE001 - retried below
             last_error = exc
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
-            if attempt < retries:
-                wait = attempt * 2
-                log(f"download failed (attempt {attempt}/{retries}), retrying in {wait}s: {exc}")
-                time.sleep(wait)
+            _discard(temporary)
+        if attempt < retries:
+            wait = attempt * 2
+            log(f"download failed (attempt {attempt}/{retries}), retrying in {wait}s: {last_error}")
+            time.sleep(wait)
     raise BuildError(f"failed to download {url}: {last_error}")
+
+
+def _discard(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def fetch_license_files(component: dict[str, Any], work: Path, version_dir: str) -> list[dict[str, Any]]:
@@ -225,4 +247,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run_cli(main)
