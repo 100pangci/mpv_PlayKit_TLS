@@ -262,8 +262,8 @@ local state = {
 	pending = nil,
 }
 
-local function osd(text, duration)
-	mp.osd_message(tostring(text), duration or 3000)
+local function osd(text, duration_ms)
+	mp.osd_message(tostring(text), (duration_ms or 3000) / 1000)
 end
 
 local function display_size()

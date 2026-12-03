@@ -231,7 +231,7 @@ application/octet-stream`，公开仓库和私有仓库都能工作。仓库公�
 - uosc 菜单通过 `input.conf` 末尾带 `#!` 的注释配置；这项菜单定制本身不需要
   修改 uosc 源码。
 - 缩略图由本仓库原创的 `scripts/local/thumbfast.lua` 实现：它按 uosc 的公开消息
-  协议响应 `thumbfast-info`、`thumb`、`clear`，用随包 mpv 子进程解码单帧，不依赖
+  协议响应 `thumbfast-info`、`thumb`、`clear`，复用随包 mpv 子进程按需解码，不依赖
   `thumb_engine/` 或第三方 thumbfast。
 
 ## 新增或替换上游

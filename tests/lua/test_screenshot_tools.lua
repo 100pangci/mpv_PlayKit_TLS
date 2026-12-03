@@ -47,6 +47,7 @@ local mp_stub = {
 	get_opt = function() return nil end,
 	getpid = function() return 1 end,
 	osd_message = function(text, duration)
+		assert(duration > 0 and duration <= 6, "Screenshot OSD duration must be in seconds")
 		state.osd[#state.osd + 1] = { text = text, duration = duration }
 	end,
 	command = function(...)

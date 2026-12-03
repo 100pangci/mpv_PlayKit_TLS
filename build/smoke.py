@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -17,12 +18,13 @@ FATAL_PATTERNS = re.compile(
 )
 
 
-def run_test(command: list[str], *, cwd: Path, timeout: int, env: dict[str, str] | None = None) -> str:
+def run_test(command: list[str | Path], *, cwd: Path, timeout: int, env: dict[str, str] | None = None) -> str:
     log("smoke: " + " ".join(str(part) for part in command))
     process = subprocess.run(
         [str(part) for part in command],
         cwd=str(cwd),
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         timeout=timeout,
@@ -35,6 +37,50 @@ def run_test(command: list[str], *, cwd: Path, timeout: int, env: dict[str, str]
     if match:
         fail(f"smoke output contains a fatal-looking message ({match.group(0)}):\n{output[-8000:]}")
     return output
+
+
+def smoke_thumbnail(
+    player: list[str | Path], *, stage: Path, home: Path, timeout: int, env: dict[str, str]
+) -> None:
+    # Use distinct colors to prove the worker seeks instead of returning the old frame.
+    def yuv_frame(y: int, u: int, v: int) -> bytes:
+        return b"FRAME\n" + bytes([y]) * (32 * 18) + bytes([u]) * (16 * 9) + bytes([v]) * (16 * 9)
+
+    sample = home / "thumbnail.y4m"
+    sample.write_bytes(
+        b"YUV4MPEG2 W32 H18 F1:1 Ip A1:1 C420jpeg\n"
+        + yuv_frame(81, 90, 240) * 2 + yuv_frame(145, 54, 34) * 2 + yuv_frame(41, 240, 110) * 2
+    )
+    cache = home / "thumbnail-cache"
+    cache.mkdir()
+    output = run_test(
+        [
+            *player, "--vo=null", "--no-audio", "--no-ytdl", "--pause", "--keep-open=yes",
+            "--no-save-position-on-quit", "--force-window=no", "--load-scripts=no",
+            f"--script={stage / 'portable_config/scripts/thumbfast.lua'}",
+            f"--script={ROOT / 'tests/lua/smoke_thumbfast.lua'}",
+            f"--script-opts-append=thumbfast-cache_dir={cache}",
+            "--script-opts-append=thumbfast-min_duration=0",
+            "--script-opts-append=thumbfast-precise=2", "--msg-level=thumbfast=v", sample,
+        ],
+        cwd=stage, timeout=timeout, env=env,
+    )
+    if output.count("starting thumbnail worker") != 1:
+        fail("thumbnail requests did not reuse a single worker")
+    previews = sorted(cache.glob("*.bgra.json"))
+    if len(previews) != 3:
+        fail(f"expected three cached previews, found {len(previews)}")
+    for preview, expected_channel in zip(previews, (2, 1, 0)):
+        meta = json.loads(preview.read_text(encoding="utf-8"))
+        width, height, stride = (meta[key] for key in ("w", "h", "stride"))
+        pixels = preview.with_suffix("").read_bytes()
+        if width < 1 or height < 1 or stride < width * 4 or len(pixels) != stride * height:
+            fail("thumbnail dimensions do not match cached BGRA data")
+        for offset in range(0, len(pixels), stride):
+            if pixels[offset + 3 : offset + width * 4 : 4] != b"\xff" * width:
+                fail("thumbnail is not opaque BGRA; it would appear black over the timeline background")
+        if pixels[expected_channel] < 128 or pixels[:3].index(max(pixels[:3])) != expected_channel:
+            fail(f"thumbnail does not contain the expected test frame: {preview.name}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -89,26 +135,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.platform == "windows-x64":
             mpv = stage / "mpv.exe"
             ytdlp = stage / "yt-dlp.exe"
-            config_dir = stage / "portable_config"
+            player = [mpv, f"--config-dir={stage / 'portable_config'}"]
             version = run_test([mpv, "--version"], cwd=stage, timeout=args.timeout, env=env)
-            log(version.splitlines()[0] if version.splitlines() else "mpv --version")
-            run_test(
-                [mpv, f"--config-dir={config_dir}", *runtime_options, str(sample)],
-                cwd=stage,
-                timeout=args.timeout,
-                env=env,
-            )
         elif args.platform == "linux-x64":
             launcher = stage / "mpv-playkit"
             ytdlp = stage / "yt-dlp"
+            player = [launcher]
             version = run_test([launcher, "--version"], cwd=stage, timeout=args.timeout, env=env)
-            log(version.splitlines()[0] if version.splitlines() else "mpv --version")
-            run_test(
-                [launcher, *runtime_options, str(sample)],
-                cwd=stage,
-                timeout=args.timeout,
-                env=env,
-            )
             # thumbfast decodes frames with the AppImage's inner mpv binary,
             # not through the launcher.  Verify that entry point works on its
             # own so timeline thumbnails cannot fail silently.
@@ -128,6 +161,10 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             fail(f"unknown platform: {args.platform}")
+
+        log(version.partition(" Copyright")[0].splitlines()[0] if version else "mpv --version")
+        run_test([*player, *runtime_options, sample], cwd=stage, timeout=args.timeout, env=env)
+        smoke_thumbnail(player, stage=stage, home=home, timeout=args.timeout, env=env)
 
         ytdlp_version = run_test([ytdlp, "--version"], cwd=stage, timeout=args.timeout, env=env)
         log(f"yt-dlp {ytdlp_version.strip().splitlines()[0] if ytdlp_version.strip() else '--version ok'}")

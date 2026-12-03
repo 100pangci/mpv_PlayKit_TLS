@@ -216,7 +216,7 @@ end
 
 local function open_url(url)
 	if not valid_release_url(url) then
-		mp.osd_message("没有可用的 Release 页面地址", 3000)
+		mp.osd_message("没有可用的 Release 页面地址", 3)
 		return
 	end
 	local args
@@ -397,7 +397,7 @@ local function poll_update_status()
 		or status.state == "repaired" or status.state == "captured"
 		or status.state == "up-to-date" or status.state == "relaunched" then
 		stop_status_polling()
-		mp.osd_message(message, 8000)
+		mp.osd_message(message, 8)
 		return
 	end
 	if status.state == "blocked" or status.state == "failed" then
@@ -409,19 +409,19 @@ local function poll_update_status()
 		mp.osd_message(
 			"更新未完成：" .. message
 			.. "\n详情见 portable_config/.playkit/updater.log",
-			12000
+			12
 		)
 		return
 	end
 	if status.progress then
 		message = string.format("%s（%d%%）", message, tonumber(status.progress) or 0)
 	end
-	mp.osd_message(message, 5000)
+	mp.osd_message(message, 5)
 end
 
 local function start_status_polling(request_id)
 	if status_timer then
-		mp.osd_message("更新器正在运行，请等待本次操作结束", 5000)
+		mp.osd_message("更新器正在运行，请等待本次操作结束", 5)
 		return false
 	end
 	if not request_id then os.remove(status_path) end
@@ -452,28 +452,28 @@ local function run_helper(args, on_success, detached)
 			detail = "\n" .. result.stderr:sub(1, 300)
 		end
 		mp.msg.warn("update-check: updater failed to start: " .. tostring(detail))
-		mp.osd_message("无法启动更新器，请查看 portable_config/.playkit/updater.log" .. detail, 10000)
+		mp.osd_message("无法启动更新器，请查看 portable_config/.playkit/updater.log" .. detail, 10)
 	end)
 end
 
 local function updater_available()
 	if truthy_disabled(opts.install_enabled) then
-		mp.osd_message("播放器内安装功能已在 update-check.conf 中关闭", 5000)
+		mp.osd_message("播放器内安装功能已在 update-check.conf 中关闭", 5)
 		return false
 	end
 	if state.disabled then
-		mp.osd_message("更新检查已关闭；请先在菜单中恢复更新检查", 5000)
+		mp.osd_message("更新检查已关闭；请先在菜单中恢复更新检查", 5)
 		return false
 	end
 	if not file_exists(helper_path) then
 		mp.osd_message(
 			"找不到更新器：updater/" .. helper_name .. "\n请从 Release 页面手动下载完整安装包",
-			10000
+			10
 		)
 		return false
 	end
 	if type(root_path) ~= "string" then
-		mp.osd_message("无法定位 PlayKit 安装目录，已停止更新", 8000)
+		mp.osd_message("无法定位 PlayKit 安装目录，已停止更新", 8)
 		return false
 	end
 	return true
@@ -493,28 +493,28 @@ end
 local function install_now()
 	if not updater_available() then return end
 	if not local_version or not parse_version(local_version) then
-		mp.osd_message("无法识别当前 PlayKit 版本，不能自动安装", 5000)
+		mp.osd_message("无法识别当前 PlayKit 版本，不能自动安装", 5)
 		return
 	end
 	if not state.latest_version or not is_newer(state.latest_version, local_version) then
-		mp.osd_message("当前已是最新版本；如需检查请先执行“立即检查更新”", 5000)
+		mp.osd_message("当前已是最新版本；如需检查请先执行“立即检查更新”", 5)
 		return
 	end
 	local tag = state.latest_tag
 	if type(tag) ~= "string" or tag == "" then tag = "v" .. state.latest_version end
 	if not tag:match("^v?[%w_.%-]+$") then
-		mp.osd_message("Release tag 无效，已停止安装", 5000)
+		mp.osd_message("Release tag 无效，已停止安装", 5)
 		return
 	end
 	local pid = current_pid()
 	if pid == "0" then
-		mp.osd_message("无法确定当前播放器进程，请手动安装更新", 8000)
+		mp.osd_message("无法确定当前播放器进程，请手动安装更新", 8)
 		return
 	end
 	install_sequence = install_sequence + 1
 	local request_id = table.concat({ pid, os.time(), install_sequence }, "-")
 	if not start_status_polling(request_id) then return end
-	mp.osd_message("正在启动更新器…", 3000)
+	mp.osd_message("正在启动更新器…", 3)
 	run_helper({
 		helper_path,
 		"install",
@@ -534,11 +534,11 @@ end
 local function capture_now()
 	if not updater_available() then return end
 	if not local_version or not parse_version(local_version) then
-		mp.osd_message("无法识别当前 PlayKit 版本，不能保存配置修改", 5000)
+		mp.osd_message("无法识别当前 PlayKit 版本，不能保存配置修改", 5)
 		return
 	end
 	if not start_status_polling() then return end
-	mp.osd_message("正在保存当前配置修改…", 3000)
+	mp.osd_message("正在保存当前配置修改…", 3)
 	run_helper({
 		helper_path,
 		"capture",
@@ -550,7 +550,7 @@ end
 local function rollback_now()
 	if not updater_available() then return end
 	if not start_status_polling() then return end
-	mp.osd_message("正在启动回滚…", 3000)
+	mp.osd_message("正在启动回滚…", 3)
 	run_helper({
 		helper_path,
 		"rollback",
@@ -565,7 +565,7 @@ end
 local function repair_now()
 	if not updater_available() then return end
 	if not start_status_polling() then return end
-	mp.osd_message("正在按当前版本重新应用配置 patch…", 3000)
+	mp.osd_message("正在按当前版本重新应用配置 patch…", 3)
 	run_helper({
 		helper_path,
 		"repair",
@@ -597,13 +597,13 @@ end)
 mp.add_key_binding(nil, "snooze", function()
 	state.snoozed_until = os.time() + math.max(1, tonumber(opts.snooze_hours) or 24) * 3600
 	write_state()
-	mp.osd_message("已推迟更新提示", 3000)
+	mp.osd_message("已推迟更新提示", 3)
 end)
 
 mp.add_key_binding(nil, "disable", function()
 	state.disabled = true
 	write_state()
-	mp.osd_message("已关闭 PlayKit 更新检查；删除 update-check-state.json 或使用 reset 可恢复", 5000)
+	mp.osd_message("已关闭 PlayKit 更新检查；删除 update-check-state.json 或使用 reset 可恢复", 5)
 end)
 
 mp.add_key_binding(nil, "reset", function()
@@ -611,7 +611,7 @@ mp.add_key_binding(nil, "reset", function()
 	state.snoozed_until = 0
 	state.dismissed_version = ""
 	write_state()
-	mp.osd_message("已恢复 PlayKit 更新检查", 3000)
+	mp.osd_message("已恢复 PlayKit 更新检查", 3)
 	run_check(true)
 end)
 
@@ -635,7 +635,7 @@ end
 local function start_relaunch()
 	local pid = current_pid()
 	if pid == "0" then
-		mp.osd_message("配置 patch 已重新应用，但无法确定播放器进程；请手动重启播放器", 10000)
+		mp.osd_message("配置 patch 已重新应用，但无法确定播放器进程；请手动重启播放器", 10)
 		return
 	end
 	mp.command_native_async({
@@ -659,10 +659,10 @@ local function start_relaunch()
 				detail = "：" .. result.stderr:sub(1, 200)
 			end
 			mp.msg.warn("update-check: could not start relaunch helper" .. detail)
-			mp.osd_message("配置 patch 已重新应用，但无法自动重启；请手动重启播放器", 10000)
+			mp.osd_message("配置 patch 已重新应用，但无法自动重启；请手动重启播放器", 10)
 			return
 		end
-		mp.osd_message("配置 patch 已重新应用，正在重启播放器…", 5000)
+		mp.osd_message("配置 patch 已重新应用，正在重启播放器…", 5)
 		mp.add_timeout(0.8, function()
 			mp.commandv("quit")
 		end)
@@ -682,7 +682,7 @@ local function finish_auto_repair(status)
 		if auto_relaunch_allowed() then
 			start_relaunch()
 		else
-			mp.osd_message("配置 patch 已重新应用；重启播放器后生效", 8000)
+			mp.osd_message("配置 patch 已重新应用；重启播放器后生效", 8)
 		end
 	elseif status == 4 then
 		-- Repair ran, but the generated configuration is byte-identical (for
@@ -735,7 +735,7 @@ if auto_repair_allowed() then
 				detail = "：" .. result.stderr:sub(1, 200)
 			end
 			mp.msg.warn("update-check: automatic repair failed" .. detail)
-			mp.osd_message("用户配置自动修复失败，请查看 portable_config/.playkit/updater.log", 10000)
+			mp.osd_message("用户配置自动修复失败，请查看 portable_config/.playkit/updater.log", 10)
 		end)
 	end)
 end

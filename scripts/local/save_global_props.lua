@@ -103,7 +103,7 @@ local function clear_state()
 	if not ok and err then
 		mp.msg.warn("Could not clear saved properties: " .. tostring(err))
 	end
-	mp.osd_message("Saved player properties cleared. They remain disabled until restart.", 3000)
+	mp.osd_message("Saved player properties cleared. They remain disabled until restart.", 3)
 end
 
 state = read_state()

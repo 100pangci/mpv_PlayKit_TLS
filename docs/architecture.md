@@ -54,7 +54,7 @@ build.helper ── cargo build --release --locked；Windows 静态 CRT，Linux 
 build.assemble ── 按平台解包、安装、生成 playkit-version.json / manifest.json
       │            + .playkit 状态、playkit-inventory.json、updater helper、umpv
       ▼
-build.smoke ── mpv --version + 配置加载播放 + yt-dlp/updater/umpv --version
+build.smoke ── mpv --version + 配置加载播放 + 缩略图解码 + yt-dlp/updater/umpv --version
       │
       ▼
 build.package ── 确定性 zip / tar.gz + .sha256
@@ -209,18 +209,22 @@ uosc 5.13 固定向名为 `thumbfast` 的脚本发送 `thumb` / `clear` 消息�
 
 1. 文件加载后按视频宽高比计算不超过 270×270 的预览尺寸，并向 uosc 发送
    `thumbfast-info`。
-2. 收到 `thumb` 后按 `precise` 秒分桶；缓存未命中时启动随包的 mpv 子进程，
-   使用 `--start=<bucket> --vo=null --vf=scale=...` 解码一帧，经
-   `screenshot-raw` 写成 BGRA 原始帧和尺寸元数据。
-3. 主进程用 `overlay-add` 显示该帧，`clear` 时移除。
+2. 收到 `thumb` 后按 `precise` 秒（默认 2 秒）分桶。首次缓存未命中时启动一个
+   暂停的 mpv 子进程，后续通过本地临时文件发送定位请求，复用同一个解码器；
+   帧就绪后用 `screenshot-raw video bgra` 写出原始帧和尺寸元数据。
+3. 主进程只显示当前悬停位置所需的帧；切换到未缓存的时间桶时不再显示上一张图。
+   `clear`、鼠标离窗或窗口失焦时清除预览；鼠标移动后如果没有收到新的悬停请求，
+   同样清除预览。之后完成的旧请求只写缓存，不会重新显示。
 4. 默认跳过短于 `min_duration` 的视频、静态图片和专辑封面；网络视频可用
    `network=no` 关闭。子进程支持单独的 `thumbnail_hwdec`，默认 `no`。
 5. 子进程复用包内 mpv，不额外依赖 ffmpeg；Windows 和 Linux 共用同一实现。
-6. 每次请求有 `timeout_seconds` 上限，超时会终止子进程；连续失败达到
-   `failure_limit` 后暂停 `retry_seconds` 再恢复，而不是永久关闭缩略图。
-7. 磁盘缓存按文件路径、大小、时长和 mtime 生成键；启动/切换文件时按
+6. 切换文件、关闭缩略图或解码器闲置 20 秒时停止子进程。每次请求有
+   `timeout_seconds` 上限，超时也会终止子进程；连续失败达到 `failure_limit` 后
+   暂停 `retry_seconds` 再恢复，而不是永久关闭缩略图。
+7. 磁盘缓存按格式版本、文件路径、大小、时长和 mtime 生成键；播放新文件时按
    `max_cache_files`、`max_cache_age_days` 和 `cache_cleanup_interval` 清理过期
-   条目，但不会删除 `thumbfast-client.lua` 解码脚本。
+   条目。`thumbfast-worker-v*.lua` 独立标记子进程协议版本，修改协议时不必丢弃
+   格式未变的预览帧。
 8. 用户可用 `thumbfast/toggle`、`thumbfast/rerun` 脚本绑定手动开关或重试。
 
 ## 单实例启动器 umpv

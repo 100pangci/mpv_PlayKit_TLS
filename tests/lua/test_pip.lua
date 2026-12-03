@@ -111,6 +111,7 @@ local mp_stub = {
 	set_property = stub_set_property,
 	set_property_native = stub_set_property,
 	osd_message = function(text, duration)
+		assert(duration > 0 and duration <= 5, "PiP OSD duration must be in seconds")
 		state.osd[#state.osd + 1] = { text = text, duration = duration }
 	end,
 	add_timeout = add_timer,
