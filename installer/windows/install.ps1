@@ -135,8 +135,24 @@ function Copy-Package {
         }
     }
 
-    Get-ChildItem -LiteralPath $sourceFull -Force | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination $targetFull -Recurse -Force
+    # Copy the package while leaving the target's playback state in place.
+    $copyRoots = @(
+        @{ Relative = ''; Exclude = @('portable_config') },
+        @{ Relative = 'portable_config'; Exclude = @(
+            '.playkit', '_cache', 'watch_later', 'saved-props.json', 'update-check-state.json'
+        ) },
+        @{ Relative = 'portable_config\.playkit'; Exclude = @('update-status.json', 'updater.log') }
+    )
+    foreach ($root in $copyRoots) {
+        $from = Join-Path $sourceFull $root.Relative
+        if (-not (Test-Path -LiteralPath $from -PathType Container)) { continue }
+        $to = Join-Path $targetFull $root.Relative
+        New-Item -ItemType Directory -Force -Path $to | Out-Null
+        Get-ChildItem -LiteralPath $from -Force | Where-Object {
+            $_.Name -notin $root.Exclude
+        } | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $to -Recurse -Force
+        }
     }
     # Runtime status belongs to this installation, not to the package.  Keep
     # saved properties, watch-later data and update-check state; only remove

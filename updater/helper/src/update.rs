@@ -13,7 +13,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::archive;
-use crate::config::{capture_patch, managed_kind, verify_capture, CapturedPatch, ConfigDoc};
+use crate::config::{
+    capture_patch, managed_kind, normalize_key, verify_capture, CapturedPatch, ConfigDoc,
+};
 use crate::download::{
     fetch_metadata, sha256_of, verify_downloaded, DirFetcher, Fetcher, HttpFetcher, ReleaseLocation,
 };
@@ -803,7 +805,7 @@ fn compact_auto_items(items: Vec<PatchItem>, kind: crate::config::ConfigKind) ->
         if let PatchItem::Key(entry) = item {
             if entry.op != PatchOp::Append {
                 last_key.insert(
-                    (entry.section.clone(), normalize_patch_key(kind, &entry.key)),
+                    (entry.section.clone(), normalize_key(kind, &entry.key)),
                     index,
                 );
             }
@@ -814,20 +816,12 @@ fn compact_auto_items(items: Vec<PatchItem>, kind: crate::config::ConfigKind) ->
         .enumerate()
         .filter_map(|(index, item)| match &item {
             PatchItem::Key(entry) if entry.op != PatchOp::Append => {
-                let lookup = (entry.section.clone(), normalize_patch_key(kind, &entry.key));
+                let lookup = (entry.section.clone(), normalize_key(kind, &entry.key));
                 (last_key.get(&lookup).copied() == Some(index)).then_some(item)
             }
             _ => Some(item),
         })
         .collect()
-}
-
-fn normalize_patch_key(kind: crate::config::ConfigKind, key: &str) -> String {
-    if kind == crate::config::ConfigKind::Input {
-        key.to_ascii_lowercase()
-    } else {
-        key.to_string()
-    }
 }
 
 /// Create the user-owned runtime data directory without following a symlink
@@ -1764,13 +1758,12 @@ fn rollback_inner(
         wait_for_process(options.wait_pid, options.wait_timeout)?;
     }
     reporter.set("rolling-back", "正在交换安装目录。", None);
-    // The previous package is a frozen snapshot from install time.  Carry the
-    // history/bookmark data written while the new version was running into it
-    // before the swap so a rollback does not drop the newest records.
+    // Carry the current playback state into the previous package before
+    // restoring it, using the same rules as an install.
     let current_portable = layout.root.join("portable_config");
     let previous_portable = layout.previous.join("portable_config");
     if layout.previous.join("playkit-version.json").is_file() {
-        preserve_user_data(&current_portable, &previous_portable)?;
+        preserve_runtime(&current_portable, &previous_portable)?;
     }
     perform_rollback(layout)?;
     let should_relaunch = match options.relaunch {

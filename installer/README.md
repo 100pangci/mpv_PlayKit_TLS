@@ -60,9 +60,9 @@ installer\windows\uninstall.cmd -Silent [-KeepUserData]
 
 实现说明：
 
-- 安装时把当前包复制到安装目录；运行过播放器产生的
-  `portable_config\_cache`、`saved-props.json`、`update-check-state.json`
-  以及 `.playkit\update-status.json` / `.playkit\updater.log` 不会复制。
+- 安装时跳过源目录 `portable_config` 中的 `_cache`、`watch_later`、
+  `saved-props.json`、`update-check-state.json`、`.playkit\update-status.json`
+  和 `.playkit\updater.log`。覆盖安装时保留目标的播放状态，并清理旧的更新结果和日志。
 - 覆盖安装前，如果目标已有 `playkit-version.json`，安装器会先调用旧安装目录中的
   `updater\playkit-updater.exe capture`，把用户对生成配置的直接
   编辑保存为 `portable_config\user\patches\auto\` 下的 patch；捕获失败会中止

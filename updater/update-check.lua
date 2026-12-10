@@ -188,10 +188,14 @@ local function valid_release_url(url)
 end
 
 local function show_notice()
+	local actions = truthy_disabled(opts.install_enabled)
+		and "打开 Release 页面或关闭检查"
+		or "下载安装、打开 Release 页面或关闭检查"
 	local text = string.format(
-		"发现新的 mpv PlayKit 版本 %s（当前 %s）\n右键菜单 → 更新，可下载安装、打开 Release 页面或关闭检查",
+		"发现新的 mpv PlayKit 版本 %s（当前 %s）\n右键菜单 → 更新，可%s",
 		state.latest_version,
-		local_version
+		local_version,
+		actions
 	)
 	mp.osd_message(text, 10)
 	mp.msg.info("update-check: newer release available: " .. state.latest_version)
@@ -457,10 +461,6 @@ local function run_helper(args, on_success, detached)
 end
 
 local function updater_available()
-	if truthy_disabled(opts.install_enabled) then
-		mp.osd_message("播放器内安装功能已在 update-check.conf 中关闭", 5)
-		return false
-	end
 	if state.disabled then
 		mp.osd_message("更新检查已关闭；请先在菜单中恢复更新检查", 5)
 		return false
@@ -491,6 +491,10 @@ local function wait_timeout()
 end
 
 local function install_now()
+	if truthy_disabled(opts.install_enabled) then
+		mp.osd_message("播放器内安装功能已在 update-check.conf 中关闭", 5)
+		return
+	end
 	if not updater_available() then return end
 	if not local_version or not parse_version(local_version) then
 		mp.osd_message("无法识别当前 PlayKit 版本，不能自动安装", 5)
@@ -692,9 +696,7 @@ local function finish_auto_repair(status)
 end
 
 local function auto_repair_allowed()
-	if truthy_disabled(opts.auto_repair) or truthy_disabled(opts.install_enabled) then
-		return false
-	end
+	if truthy_disabled(opts.auto_repair) then return false end
 	if state.disabled then return false end
 	if type(local_version) ~= "string" or local_version == "" then return false end
 	if type(root_path) ~= "string" or not file_exists(helper_path) then return false end

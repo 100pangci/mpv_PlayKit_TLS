@@ -115,11 +115,13 @@ BSD-2-Clause；完整许可证文本随包放在 `licenses/eisa01-mpv-scripts/LI
 
 ### 截图增强
 
-`scripts/local/screenshot_tools.lua` 是原创实现，不依赖基线代码。原生的
-`Ctrl+S`（窗口-无字幕/OSD）和 `Ctrl+Shift+S`（窗口）保持不变，新增：
+截图增强由本项目的 `scripts/local/screenshot_tools.lua` 实现。原生右键菜单
+“截屏”还提供窗口截图，可选择是否包含 OSD。
 
 | 按键 | 功能 |
 | --- | --- |
+| `Ctrl+s` | 带字幕截图 |
+| `s` | 原始画面截图（无字幕和 OSD） |
 | `Alt+s` | 区域截图（区域来自 `region=x:y:w:h`，可覆盖字幕区域） |
 | `Ctrl+Alt+s` | 连续截图（默认 5 张、间隔 1 秒） |
 | `Ctrl+Alt+t` | 把最近一次连拍拼接成一张长图 |
@@ -149,9 +151,10 @@ API，Windows 与 Linux 共用同一份逻辑。按 `Alt+p` 或选择原生菜�
 配置位于 `script-opts/pip.conf`：`position`（四个角落）、`width_percent`、
 `height_percent`（0 表示按视频宽高比计算）、`margin`、`min_width`、`ontop`、
 `border`、`exit_fullscreen`、`follow_display`（显示器/DPI 变化时重新定位）、
-`keep_on_new_file`（切换视频时重新计算大小）和 `toggle_keybind`。写入失败或某些
-VO 不支持定位时会跳过对应属性，不会把窗口留在半配置状态。Wayland 合成器可能
-忽略绝对窗口位置，此时仍会应用大小与置顶设置，但角落位置由合成器决定。
+`keep_on_new_file`（切换视频时重新计算大小）和 `toggle_keybind`（默认 `Alt+p`，
+留空时可通过菜单切换）。写入失败或某些 VO 不支持定位时会跳过对应属性，
+不会把窗口留在半配置状态。Wayland 合成器可能忽略绝对窗口位置，此时仍会应用
+大小与置顶设置，但角落位置由合成器决定。
 
 ### 动态裁切
 

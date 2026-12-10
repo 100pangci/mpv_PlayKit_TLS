@@ -87,9 +87,10 @@ Release、不启动 helper。`install_enabled=no` 可以只关闭安装，保留
 - `user/script-opts/`（用户覆盖项，复制到 `script-opts/`）
 - `user/backup/`（捕获/迁移前的备份）
 
-运行时状态中保留 `saved-props.json`、`update-check-state.json`、
-`watch_later/`、`_cache/watch_later/`、`_cache/command_history.txt`；
-其余 `_cache/` 缓存丢弃。包内 `user/README.md` 等空目录占位文件不会被复制进
+升级和回滚都会迁移当前的 `saved-props.json`、`update-check-state.json`、
+`watch_later/`、`_cache/watch_later/`、`_cache/command_history.txt`，以及用户层的
+历史、书签、截图和连拍记录。升级时其余 `_cache/` 缓存丢弃。
+包内 `user/README.md` 等空目录占位文件不会被复制进
 用户层覆盖用户已有文件。
 
 ## 启动自动修复

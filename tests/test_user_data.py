@@ -142,10 +142,10 @@ class UserDataRustContractTests(unittest.TestCase):
 
         rollback = text[text.index("fn rollback_inner") : text.index("pub fn verify_install")]
         self.assertIn(
-            "preserve_user_data(&current_portable, &previous_portable)?;", rollback
+            "preserve_runtime(&current_portable, &previous_portable)?;", rollback
         )
         self.assertLess(
-            rollback.index("preserve_user_data("),
+            rollback.index("preserve_runtime("),
             rollback.index("perform_rollback(layout)?;"),
         )
 

@@ -32,7 +32,7 @@ impl ConfigKind {
 
     pub fn key_matches(self, left: &str, right: &str) -> bool {
         if self == ConfigKind::Input {
-            left.eq_ignore_ascii_case(right)
+            normalize_key(self, left) == normalize_key(self, right)
         } else {
             left == right
         }
@@ -43,9 +43,14 @@ impl ConfigKind {
             return false;
         }
         match self {
-            ConfigKind::Input => key
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-')),
+            ConfigKind::Input => {
+                let modified = key.contains('+');
+                key.bytes().all(|b| {
+                    b.is_ascii_alphanumeric()
+                        || matches!(b, b'_' | b'+' | b'-')
+                        || (modified && b"!@$%^&".contains(&b))
+                })
+            }
             _ => key
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')),
@@ -1029,12 +1034,58 @@ fn split_value_for_kind(kind: ConfigKind, raw: &str) -> (String, Option<String>)
     }
 }
 
-fn normalize_key(kind: ConfigKind, key: &str) -> String {
+pub(crate) fn normalize_key(kind: ConfigKind, key: &str) -> String {
     if kind == ConfigKind::Input {
-        key.to_ascii_lowercase()
+        key.split('-')
+            .map(normalize_input_stroke)
+            .collect::<Vec<_>>()
+            .join("-")
     } else {
         key.to_string()
     }
+}
+
+fn normalize_input_stroke(stroke: &str) -> String {
+    const MODIFIERS: [&str; 4] = ["shift", "ctrl", "alt", "meta"];
+    let (prefix, name) = match stroke.strip_suffix("++") {
+        Some(prefix) => (prefix, "+"),
+        None => stroke.rsplit_once('+').unwrap_or(("", stroke)),
+    };
+
+    let mut modifiers = [false; MODIFIERS.len()];
+    for modifier in prefix.split_terminator('+') {
+        let Some(index) = MODIFIERS
+            .iter()
+            .position(|name| name.eq_ignore_ascii_case(modifier))
+        else {
+            return stroke.to_string();
+        };
+        modifiers[index] = true;
+    }
+
+    // mpv folds Shift into the produced character, while special key names
+    // and modifier names are case-insensitive.
+    let name = if name.len() == 1 {
+        let shifted = modifiers[0];
+        modifiers[0] = false;
+        if shifted {
+            name.to_ascii_uppercase()
+        } else {
+            name.to_string()
+        }
+    } else {
+        name.to_ascii_lowercase()
+    };
+
+    let mut normalized = String::new();
+    for (modifier, present) in MODIFIERS.iter().zip(modifiers) {
+        if present {
+            normalized.push_str(modifier);
+            normalized.push('+');
+        }
+    }
+    normalized.push_str(&name);
+    normalized
 }
 
 fn insertion_index(lines: &[Line], start: usize, end: usize) -> usize {
@@ -1556,7 +1607,7 @@ mod tests {
     }
 
     #[test]
-    fn input_keys_are_case_insensitive() {
+    fn input_symbolic_keys_are_case_insensitive() {
         let mut config = doc("MBTN_LEFT cycle pause\n", ConfigKind::Input);
         config
             .apply(&patch(
@@ -1565,6 +1616,30 @@ mod tests {
             ))
             .unwrap();
         assert_eq!(config.render(), "MBTN_LEFT cycle mute\n");
+    }
+
+    #[test]
+    fn input_letter_keys_keep_case_when_captured_and_reapplied() {
+        let official = doc("c cycle pause\nCtrl+c stop\n", ConfigKind::Input);
+        let current = doc(
+            "c cycle pause\nCtrl+c stop\nC cycle mute\nShift+Ctrl+c quit\nCtrl+! show-text shader\n",
+            ConfigKind::Input,
+        );
+        let captured = capture_patch(&current, &official).unwrap();
+        assert_eq!(captured.keys.len(), 3);
+        verify_capture(&current, &official, &captured).unwrap();
+
+        let mut updated = current;
+        updated
+            .apply(&patch(
+                "schema=1\nshift+c=cycle fullscreen\nctrl+C=stop\nctrl+!=ignore\n",
+                ConfigKind::Input,
+            ))
+            .unwrap();
+        assert_eq!(
+            updated.render(),
+            "c cycle pause\nCtrl+c stop\nC cycle fullscreen\nShift+Ctrl+c stop\nCtrl+! ignore\n"
+        );
     }
 
     #[test]

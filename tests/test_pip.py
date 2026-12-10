@@ -74,9 +74,10 @@ class PiPLayoutTests(unittest.TestCase):
         menu = read_text(ROOT / "config" / "common" / "menu.conf")
         input_conf = read_text(ROOT / "config" / "common" / "input.conf")
         self.assertIn("script-binding pip/toggle", menu)
-        self.assertIn("script-binding pip/toggle", input_conf)
-        self.assertIn("#! 视频 > 切换 画中画", input_conf)
-        self.assertIn("Alt+p", input_conf)
+        entries = [line for line in input_conf.splitlines() if "script-binding pip/toggle" in line]
+        self.assertEqual(len(entries), 1)
+        self.assertTrue(entries[0].lstrip().startswith("#"))
+        self.assertIn("#! 视频 > 切换 画中画", entries[0])
 
 
 class PiPBehaviourTests(unittest.TestCase):

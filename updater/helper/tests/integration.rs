@@ -483,6 +483,19 @@ fn full_install_captures_edits_preserves_user_layer_and_rolls_back() {
         root.join("portable_config/user/data/mpvBookmark.log"),
         "new bookmark\n",
     );
+    let updated_runtime = [
+        ("_cache/watch_later/movie.state", "position=20\n"),
+        ("watch_later/other.state", "position=5\n"),
+        ("saved-props.json", "{\"volume\":90}\n"),
+        (
+            "update-check-state.json",
+            "{\"schema\":1,\"disabled\":true}\n",
+        ),
+        ("_cache/command_history.txt", "show-text test\n"),
+    ];
+    for (path, data) in updated_runtime {
+        write_file(root.join("portable_config").join(path), data);
+    }
     assert!(previous_path(&root).is_dir());
     let status = read_status_file(&root).unwrap().unwrap();
     assert_eq!(status.state, "installed");
@@ -508,6 +521,13 @@ fn full_install_captures_edits_preserves_user_layer_and_rolls_back() {
         fs::read_to_string(root.join("portable_config/user/data/mpvBookmark.log")).unwrap(),
         "new bookmark\n"
     );
+    for (path, data) in updated_runtime {
+        assert_eq!(
+            fs::read_to_string(root.join("portable_config").join(path)).unwrap(),
+            data,
+            "{path}"
+        );
+    }
 }
 
 #[test]

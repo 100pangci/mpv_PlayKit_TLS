@@ -68,9 +68,9 @@ schema 2 文件放在 `v2/` 子目录中；旧 helper 会忽略整个子目录�
   下一次更新就强制重放 patch，或手动迁移。写出的配置在下次启动时生效；
   正常更新和重启都不需要它。
 
-`auto_repair=no` 关闭启动自动检测；`install_enabled=no` 或状态中的
-`disabled=true` 也会关闭它。`enabled=no` 时脚本在读取配置后立即返回，不会
-启动 helper。第一次启动由旧 helper 安装的版本、或包内 state 还没有指纹时，
+`auto_repair=no` 或状态中的 `disabled=true` 会关闭启动自动检测。
+`enabled=no` 时脚本在读取配置后立即返回，不会启动 helper。
+第一次启动由旧 helper 安装的版本、或包内 state 还没有指纹时，
 helper 会做一次初始化修复；如果生成配置没有变化，不会自动重启。
 
 ## 语法
@@ -101,6 +101,8 @@ target=input.conf
 `[global]` 表示文件顶部的全局作用域；`[profile-name]` 只作用于同名配置段。
 `profiles.conf` 支持任意段名；`mpv.conf`、`input.conf`、`platform.conf` 和
 `script-opts` 使用 `[global]`。段名区分大小写，`global` 不区分大小写。
+`input.conf` 的字符键遵循 mpv 的按键规则。`c` 和 `C` 是两个键，`Shift+c`
+等价于 `C`。修饰键和特殊键名称不区分大小写。
 
 ### 行操作（schema 2）
 
@@ -304,6 +306,6 @@ Ctrl+u ignore
 
 ## 回滚
 
-菜单中的“回滚到上一版本”会把 `.previous` 换回当前安装。回滚恢复的是整个
-安装目录，包括当时的 `user/` 层和 patch。回滚会删除被替换的新版本目录，
-是单向操作；回滚后的安装没有 `.previous`，直到下一次成功更新。
+菜单中的“回滚到上一版本”会把 `.previous` 换回当前安装。回滚恢复旧版本的
+配置和 patch，同时把当前的播放状态、历史、书签和截图记录合并到旧版本。
+回滚会删除被替换的新版本目录，下次成功更新时才会重新创建 `.previous`。

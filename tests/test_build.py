@@ -1643,6 +1643,65 @@ try {
             )
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    @unittest.skipUnless(sys.platform == "win32", "requires Windows PowerShell 5.1")
+    def test_windows_installer_preserves_target_runtime_state(self) -> None:
+        installer = ROOT / "installer" / "windows" / "install.ps1"
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            source = work / "source [package]"
+            target = work / "target [install]"
+            fresh = work / "fresh"
+            portable = Path("portable_config")
+            runtime = [
+                portable / "_cache" / "watch_later" / "movie.state",
+                portable / "watch_later" / "legacy.state",
+                portable / "saved-props.json",
+                portable / "update-check-state.json",
+            ]
+            transient = [portable / ".playkit" / name for name in ("update-status.json", "updater.log")]
+            package_files = [Path("mpv.exe"), portable / "mpv.conf", portable / ".playkit" / "state.json"]
+            for root, paths, contents in (
+                (source, runtime + transient + package_files, "source"),
+                (target, runtime + transient, "target"),
+            ):
+                for path in paths:
+                    file = root / path
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text(contents, encoding="ascii")
+
+            probe = work / "probe.ps1"
+            probe.write_text(
+                r"""
+param([string]$Installer, [string]$Source, [string]$Target, [string]$Fresh)
+$ErrorActionPreference = 'Stop'
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($Installer, [ref]$null, [ref]$null)
+$copy = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] `
+    -and $node.Name -eq 'Copy-Package' }, $false)
+. ([scriptblock]::Create($copy.Extent.Text))
+Copy-Package -Source $Source -Target $Target
+Copy-Package -Source $Source -Target $Fresh
+""",
+                encoding="ascii",
+            )
+            result = subprocess.run(
+                [
+                    "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-File", str(probe), str(installer), str(source), str(target), str(fresh),
+                ],
+                capture_output=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for path in runtime:
+                self.assertEqual((target / path).read_text(encoding="ascii"), "target", path)
+                self.assertFalse((fresh / path).exists(), path)
+            for path in transient:
+                self.assertFalse((target / path).exists(), path)
+                self.assertFalse((fresh / path).exists(), path)
+            for path in package_files:
+                self.assertEqual((target / path).read_text(encoding="ascii"), "source", path)
+                self.assertEqual((fresh / path).read_text(encoding="ascii"), "source", path)
+
     def test_linux_installer_is_a_placeholder(self) -> None:
         linux = ROOT / "installer" / "linux"
         script = (linux / "install.sh").read_text(encoding="utf-8")
@@ -1850,6 +1909,11 @@ class ScriptContentTests(unittest.TestCase):
             self.assertIn(quoted, bindings, target)
         self.assertIn('change-list glsl-shaders clr ""', menu)
         self.assertIn("Ctrl+`", bindings)
+        shader_keys = set(re.findall(r"^(\S+)\s+change-list glsl-shaders toggle", bindings, re.M))
+        self.assertEqual(
+            shader_keys,
+            {f"Ctrl+{key}" for key in (*"1234567890", "!", "@", "SHARP", "$", "%", "^", "&")},
+        )
         for excluded in ("QCOM", "Ani4Kv2", "AniSD", "k7", "AnimeJaNai", "ESRGAN"):
             self.assertNotIn(excluded, menu)
             self.assertNotIn(excluded, bindings)
@@ -3363,7 +3427,8 @@ class WorkflowTests(unittest.TestCase):
         end = text.find("mp.add_key_binding(nil, \"check-now\"")
         self.assertTrue(0 < start < install < capture < rollback < repair < end)
         gate = text[start:install]
-        self.assertIn("truthy_disabled(opts.install_enabled)", gate)
+        self.assertNotIn("opts.install_enabled", gate)
+        self.assertIn("truthy_disabled(opts.install_enabled)", text[install:capture])
         self.assertIn("state.disabled", gate)
         self.assertIn("file_exists(helper_path)", gate)
         for name, begin, finish in (
@@ -3392,7 +3457,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotEqual(gate, -1)
         self.assertNotEqual(auto_repair, -1)
         self.assertLess(gate, auto_repair)
-        self.assertIn("truthy_disabled(opts.auto_repair)", text)
+        auto_repair_gate = text[auto_repair:text.find("\nif auto_repair_allowed()", auto_repair)]
+        self.assertIn("truthy_disabled(opts.auto_repair)", auto_repair_gate)
+        self.assertNotIn("opts.install_enabled", auto_repair_gate)
         self.assertIn('"repair-auto"', text)
         self.assertIn("auto_repair_relaunch", text)
         self.assertIn("last_repaired_version = \"\"", text)
