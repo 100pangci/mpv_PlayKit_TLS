@@ -53,10 +53,12 @@ class ScreenshotToolsLayoutTests(unittest.TestCase):
         self.assertNotIn("mpv_PlayKit_TLS/scripts", text)
         self.assertNotIn("thumb_engine", text)
 
-    def test_config_defaults_keep_user_data_in_the_user_layer(self) -> None:
+    def test_config_defaults_use_desktop_and_keep_queue_in_user_layer(self) -> None:
         options = parse_options(CONFIG)
+        native_options = parse_options(CONFIG.parent.parent / "mpv.conf")
         self.assertEqual(options.get("enabled"), "yes")
-        self.assertTrue(options.get("directory", "").startswith("~~/user/"))
+        self.assertEqual(options.get("directory"), "~~desktop/")
+        self.assertEqual(options.get("directory"), native_options.get("screenshot-directory"))
         self.assertTrue(options.get("queue_file", "").startswith("~~/user/"))
         self.assertEqual(options.get("format"), "png")
         self.assertEqual(options.get("default_mode"), "subtitles")

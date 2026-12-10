@@ -61,6 +61,10 @@ local mp_stub = {
 			if command[1] == "expand-path" then
 				return expand(command[2])
 			end
+			if command[1] == "screenshot-to-file" then
+				state.commands[#state.commands + 1] = command
+				FS[command[2]] = { is_file = true }
+			end
 			if command.name == "subprocess" then
 				state.subprocess_calls[#state.subprocess_calls + 1] = command
 				return { status = 0, stdout = "", stderr = "" }
@@ -248,7 +252,7 @@ same_names(state.binding_names, expected_bindings, "key bindings")
 same_names(state.message_names, expected_bindings, "script messages")
 same_names(M.bindings, expected_bindings, "exported binding list")
 
-eq(M.settings.directory, "~~/user/screenshots", "default screenshot directory")
+eq(M.settings.directory, "~~desktop/", "default screenshot directory")
 eq(M.settings.queue_file, "~~/user/screenshot-tools/queue.jsonl", "default queue file")
 ok(M.settings.queue_file:sub(1, 7) == "~~/user", "queue file lives in the user layer")
 
@@ -360,6 +364,22 @@ eq(M.expand_path("~~"), CONFIG_ROOT, "config root is expanded")
 eq(M.expand_path(""), "", "empty path stays empty")
 eq(M.expand_path("relative/shot.png"), "relative/shot.png",
 	"ordinary relative paths are left alone")
+
+FS[DESKTOP_ROOT] = { is_dir = true }
+local default_directory = M.settings.directory
+for _, directory in ipairs({ default_directory, "" }) do
+	M.settings.directory = directory
+	local timer_count = #state.timers
+	local command_count = #state.commands
+	state.message_capture()
+	local timer = state.timers[timer_count + 1]
+	ok(timer ~= nil, "capture schedules a screenshot")
+	if timer then timer.fn() end
+	local command = state.commands[command_count + 1] or {}
+	eq(command[1], "screenshot-to-file", "capture issues a screenshot command")
+	eq(utils_stub.split_path(command[2]), DESKTOP_ROOT, "capture saves to the desktop")
+end
+M.settings.directory = default_directory
 
 -- ---------------------------------------------------------------------------
 -- Burst planning

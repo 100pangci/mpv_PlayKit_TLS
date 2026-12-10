@@ -14,9 +14,11 @@ local msg = require "mp.msg"
 local utils = require "mp.utils"
 local mp_options = require "mp.options"
 
+local DEFAULT_DIRECTORY = "~~desktop/"
+
 local settings = {
 	enabled = true,
-	directory = "~~/user/screenshots",
+	directory = DEFAULT_DIRECTORY,
 	queue_file = "~~/user/screenshot-tools/queue.jsonl",
 	filename_prefix = "PlayKit",
 	format = "png",
@@ -749,9 +751,8 @@ local function absolute_path(value)
 end
 
 -- The user layer normally lives at <config>/user.  With --no-config mpv has
--- no config directory and expands ~~/user to the relative path "user"; keep
--- the same layout below the working directory so queues and screenshots still
--- work instead of failing with a relative containment check.
+-- no config directory and expands ~~/user to the relative path "user". Keep
+-- the queue below the working directory in that case.
 local function user_layer_dir()
 	local dir = expand_path("~~/user")
 	if dir == "" then dir = "user" end
@@ -777,7 +778,9 @@ end
 local function output_dir()
 	local dir = absolute_path(settings.directory)
 	if dir == "" then
-		dir = utils.join_path(user_layer_dir(), "screenshots")
+		-- Native screenshots use the working directory if mpv cannot resolve the desktop.
+		dir = absolute_path(DEFAULT_DIRECTORY)
+		if dir == "" then dir = utils.getcwd() or "." end
 	end
 	local config_root = expand_path("~~")
 	local user_root = user_layer_dir()

@@ -126,13 +126,13 @@ BSD-2-Clause；完整许可证文本随包放在 `licenses/eisa01-mpv-scripts/LI
 | `Ctrl+Alt+c` | 取消当前截图、连拍或拼接任务 |
 
 截图模式为 `video`（不含字幕/OSD）、`subtitles`（含字幕、不含 OSD）或
-`window`（含字幕与 OSD）。默认输出到 `portable_config/user/screenshots/`，
-支持 png/jpg/webp，质量沿用 mpv 当前的 `screenshot-*` 属性；区域截图通过临时
-`video-crop` 实现并在完成后恢复用户原值。连拍记录写入
-`portable_config/user/screenshot-tools/queue.jsonl`。拼接优先调用随包 mpv
+`window`（含字幕与 OSD）。原生截图、区域截图、连拍和拼接图片默认保存到桌面
+（`~~desktop/`）。截图增强支持 png/jpg/webp，质量沿用 mpv 当前的
+`screenshot-*` 属性。区域截图通过临时 `video-crop` 实现并在完成后恢复用户原值。
+连拍记录写入 `portable_config/user/screenshot-tools/queue.jsonl`。拼接优先调用随包 mpv
 子进程，失败或缺失时回退到 PATH 中的 `ffmpeg`；两者都不可用时只提示失败，
-不会留下半成品。截图与队列位于用户层，自动更新和回滚会保留。全部选项见
-`script-opts/screenshot_tools.conf`。
+不会留下半成品。自动更新和回滚会保留连拍记录及原有的 `user/screenshots/`
+目录。截图增强选项见 `script-opts/screenshot_tools.conf`。
 
 ### 画中画
 

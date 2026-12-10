@@ -106,10 +106,9 @@ portable_config/user/data/README.md 作为目录占位和说明，不会包含�
 其他运行时状态；不要把日志手动放进发行包。需要清空数据时，删除对应的日志
 文件即可。
 
-截图增强的输出与连拍队列也在用户层：
-    portable_config/user/screenshots/                  截图文件
+截图和拼接图片默认保存到桌面（~~desktop/），连拍记录保存在用户层：
     portable_config/user/screenshot-tools/queue.jsonl  连拍记录
-安装更新和回滚时同样会保留这两个目录。
+安装更新和回滚会保留连拍记录及原有的 portable_config/user/screenshots/ 目录。
 
 更新与回滚
 ----------

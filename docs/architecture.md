@@ -122,9 +122,10 @@ manifest 与 lock 一起进入候选提交；因此双平台构建验证的仍�
 
 `.playkit/official/` 保存本版本官方配置基线，`.playkit/generated/` 保存应用
 patch 后最后写入的快照，二者用于捕获用户直接编辑和校验状态。`user/data/` 保存
-历史、书签等运行时数据，`user/screenshots/` 与 `user/screenshot-tools/` 保存
-截图和连拍队列；发行包只包含 `user/data/README.md` 占位，安装、修复和回滚都会
-保留这些用户子树，回滚前先把当前数据合并回 `.previous`。用户 patch 是
+历史、书签等运行时数据，`user/screenshot-tools/` 保存连拍队列。截图和拼接图片
+默认保存到桌面（`~~desktop/`）。发行包只包含 `user/data/README.md` 占位，安装、
+修复和回滚会保留这些用户子树及原有的 `user/screenshots/`，回滚前先把当前数据
+合并回 `.previous`。用户 patch 是
 语义差异（键操作和 schema 2 行操作），不是 unified diff；未出现在 patch 中的
 键跟随新官方配置。schema 2 文件放在 `user/patches/v2/`，自动 patch 放在
 `user/patches/auto/v2/`，旧 helper 会忽略这些子目录。`state.json` 还记录
