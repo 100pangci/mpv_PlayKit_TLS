@@ -139,7 +139,7 @@ function Copy-Package {
     $copyRoots = @(
         @{ Relative = ''; Exclude = @('portable_config') },
         @{ Relative = 'portable_config'; Exclude = @(
-            '.playkit', '_cache', 'watch_later', 'saved-props.json', 'update-check-state.json'
+            '.playkit', 'user', '_cache', 'watch_later', 'saved-props.json', 'update-check-state.json'
         ) },
         @{ Relative = 'portable_config\.playkit'; Exclude = @('update-status.json', 'updater.log') }
     )
@@ -152,6 +152,19 @@ function Copy-Package {
             $_.Name -notin $root.Exclude
         } | ForEach-Object {
             Copy-Item -LiteralPath $_.FullName -Destination $to -Recurse -Force
+        }
+    }
+    # A portable source may already contain real history, scripts and patches.
+    # Seed only the documentation shipped by build/userstate.py, never replace
+    # anything owned by the target (including patches written by capture).
+    foreach ($subdir in @('', 'patches', 'scripts', 'fonts', 'script-opts', 'data')) {
+        $relative = Join-Path 'portable_config\user' $subdir
+        $to = Join-Path $targetFull $relative
+        New-Item -ItemType Directory -Force -Path $to | Out-Null
+        $readme = Join-Path (Join-Path $sourceFull $relative) 'README.md'
+        if ((Test-Path -LiteralPath $readme -PathType Leaf) -and
+            -not (Test-Path -LiteralPath (Join-Path $to 'README.md'))) {
+            Copy-Item -LiteralPath $readme -Destination $to
         }
     }
     # Runtime status belongs to this installation, not to the package.  Keep

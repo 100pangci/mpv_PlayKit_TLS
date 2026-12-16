@@ -371,7 +371,7 @@ end
 local status_timer = nil
 local last_status_key = nil
 local status_request_id = nil
-local install_sequence = 0
+local request_sequence = 0
 
 local function stop_status_polling()
 	status_request_id = nil
@@ -388,15 +388,15 @@ local function poll_update_status()
 	-- files without it; keep showing those states, but only quit on a waiting
 	-- state that this script requested.
 	if status_request_id and status.request_id and status.request_id ~= status_request_id then return end
-	local key = status.state .. "|" .. tostring(status.message) .. "|" .. tostring(status.progress)
-	if key == last_status_key then return end
-	last_status_key = key
-	local message = tostring(status.message or "正在更新…")
 	if status.state == "waiting" and status_request_id and status.request_id == status_request_id then
 		stop_status_polling()
 		mp.commandv("quit")
 		return
 	end
+	local key = status.state .. "|" .. tostring(status.message) .. "|" .. tostring(status.progress)
+	if key == last_status_key then return end
+	last_status_key = key
+	local message = tostring(status.message or "正在更新…")
 	if status.state == "installed" or status.state == "rolled-back"
 		or status.state == "repaired" or status.state == "captured"
 		or status.state == "up-to-date" or status.state == "relaunched" then
@@ -423,15 +423,17 @@ local function poll_update_status()
 	mp.osd_message(message, 5)
 end
 
-local function start_status_polling(request_id)
+local function start_status_polling(request_id, interval)
 	if status_timer then
 		mp.osd_message("更新器正在运行，请等待本次操作结束", 5)
 		return false
 	end
-	if not request_id then os.remove(status_path) end
+	-- Leave other tagged requests alone, but discard stale legacy results.
+	local previous = request_id and read_json_file(status_path, 128 * 1024)
+	if not previous or not previous.request_id then os.remove(status_path) end
 	status_request_id = request_id
 	last_status_key = nil
-	status_timer = mp.add_periodic_timer(1, poll_update_status)
+	status_timer = mp.add_periodic_timer(interval or 1, poll_update_status)
 	return true
 end
 
@@ -487,7 +489,33 @@ local function wait_timeout()
 	local value = math.floor(tonumber(opts.wait_timeout) or 600)
 	if value < 1 then value = 1 end
 	if value > 3600 then value = 3600 end
-	return tostring(value)
+	return value
+end
+
+-- Both directory swaps must run outside mpv and the installation. Quit
+-- only once the worker for this specific request has finished its checks.
+local function run_swap_helper(command, message, extra)
+	local pid = current_pid()
+	if pid == "0" then
+		mp.osd_message("无法确定当前播放器进程，操作已取消", 8)
+		return
+	end
+	request_sequence = request_sequence + 1
+	local id = table.concat({ pid, os.time(), request_sequence }, "-")
+	local timeout = wait_timeout()
+	if not start_status_polling(id, math.min(1, timeout / 4)) then return end
+	local args = {
+		helper_path, command,
+		"--root", root_path,
+		"--request-id", id,
+		"--wait-pid", pid,
+		"--wait-timeout", tostring(timeout),
+		"--relaunch", relaunch_policy(),
+		"--quiet", "--detach",
+	}
+	for _, arg in ipairs(extra or {}) do args[#args + 1] = arg end
+	mp.osd_message(message, 3)
+	run_helper(args, nil, true)
 end
 
 local function install_now()
@@ -510,29 +538,11 @@ local function install_now()
 		mp.osd_message("Release tag 无效，已停止安装", 5)
 		return
 	end
-	local pid = current_pid()
-	if pid == "0" then
-		mp.osd_message("无法确定当前播放器进程，请手动安装更新", 8)
-		return
-	end
-	install_sequence = install_sequence + 1
-	local request_id = table.concat({ pid, os.time(), install_sequence }, "-")
-	if not start_status_polling(request_id) then return end
-	mp.osd_message("正在启动更新器…", 3)
-	run_helper({
-		helper_path,
-		"install",
-		"--root", root_path,
+	run_swap_helper("install", "正在启动更新器…", {
 		"--repository", opts.repository,
 		"--tag", tag,
-		"--request-id", request_id,
-		"--wait-pid", pid,
-		"--wait-timeout", wait_timeout(),
 		"--unmanaged", policy(opts.unmanaged, { "capture", "discard", "abort" }, "capture"),
-		"--relaunch", relaunch_policy(),
-		"--quiet",
-		"--detach",
-	}, nil, true)
+	})
 end
 
 local function capture_now()
@@ -553,17 +563,7 @@ end
 
 local function rollback_now()
 	if not updater_available() then return end
-	if not start_status_polling() then return end
-	mp.osd_message("正在启动回滚…", 3)
-	run_helper({
-		helper_path,
-		"rollback",
-		"--root", root_path,
-		"--wait-pid", current_pid(),
-		"--relaunch", relaunch_policy(),
-		"--quiet",
-		"--detach",
-	})
+	run_swap_helper("rollback", "正在启动回滚…")
 end
 
 local function repair_now()
@@ -624,6 +624,7 @@ end)
 -- This is deliberately not part of run_check(): it performs no network request
 -- and is disabled together with the updater.
 local function auto_relaunch_allowed()
+	if state.disabled or status_timer then return false end
 	local mode = tostring(opts.auto_repair_relaunch or "auto"):lower()
 	if mode == "no" or mode == "false" or mode == "0" then return false end
 	if mode == "yes" or mode == "true" or mode == "1" then return true end
@@ -642,34 +643,34 @@ local function start_relaunch()
 		mp.osd_message("配置 patch 已重新应用，但无法确定播放器进程；请手动重启播放器", 10)
 		return
 	end
-	mp.command_native_async({
-		name = "subprocess",
-		args = {
-			helper_path,
-			"relaunch",
-			"--root", root_path,
-			"--wait-pid", pid,
-			"--wait-timeout", wait_timeout(),
-			"--quiet",
-			"--detach",
-		},
-		capture_stdout = true,
-		capture_stderr = true,
-		playback_only = false,
-	}, function(success, result)
-		if not (success and result and result.status == 0) then
-			local detail = ""
-			if result and type(result.stderr) == "string" and #result.stderr > 0 then
-				detail = "：" .. result.stderr:sub(1, 200)
-			end
-			mp.msg.warn("update-check: could not start relaunch helper" .. detail)
+	mp.osd_message("配置 patch 已重新应用，即将重启播放器…", 1)
+	mp.add_timeout(0.8, function()
+		-- Don't leave a worker waiting to restart a player that has since
+		-- opened a file. Check again immediately before launching it.
+		if not auto_relaunch_allowed() then
+			mp.osd_message("配置 patch 已重新应用；重启播放器后生效", 8)
+			return
+		end
+		-- Relaunch does not swap directories. Start the actual worker directly.
+		-- With detach=true this waits only for process creation, never for exit.
+		local ok, result = pcall(mp.command_native, {
+			name = "subprocess",
+			args = {
+				helper_path, "relaunch",
+				"--root", root_path,
+				"--wait-pid", pid,
+				"--wait-timeout", tostring(wait_timeout()),
+				"--quiet",
+			},
+			detach = true,
+			playback_only = false,
+		})
+		if not (ok and result and result.status == 0) then
+			mp.msg.warn("update-check: could not start relaunch helper")
 			mp.osd_message("配置 patch 已重新应用，但无法自动重启；请手动重启播放器", 10)
 			return
 		end
-		mp.osd_message("配置 patch 已重新应用，正在重启播放器…", 5)
-		mp.add_timeout(0.8, function()
-			mp.commandv("quit")
-		end)
+		mp.commandv("quit")
 	end)
 end
 

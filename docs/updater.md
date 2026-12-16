@@ -87,9 +87,11 @@ Release、不启动 helper。`install_enabled=no` 可以只关闭安装，保留
 - `user/script-opts/`（用户覆盖项，复制到 `script-opts/`）
 - `user/backup/`（捕获/迁移前的备份）
 
-升级和回滚都会迁移当前的 `saved-props.json`、`update-check-state.json`、
-`watch_later/`、`_cache/watch_later/`、`_cache/command_history.txt`，以及用户层的
-历史、书签、截图和连拍记录。升级时其余 `_cache/` 缓存丢弃。
+升级和回滚都会同步当前的 `saved-props.json`、`update-check-state.json`、
+`watch_later/`、`_cache/watch_later/`、`_cache/command_history.txt`。
+回滚时同步这些路径中的删除操作，已清除的属性和续播记录不会恢复。
+用户层的历史、书签、截图和连拍记录按文件合并，同名文件以当前版本为准。
+升级时其余 `_cache/` 缓存丢弃。
 包内 `user/README.md` 等空目录占位文件不会被复制进
 用户层覆盖用户已有文件。
 
@@ -117,7 +119,7 @@ patch 仍会在启动时自动修复。
 
 ```text
 playkit-updater install  --root <安装目录> --repository <owner/repo> --tag <tag>
-                          [--wait-pid <pid>] [--wait-timeout <秒>]
+                          [--wait-pid <pid>] [--wait-timeout <秒>] [--request-id <id>]
                           [--unmanaged capture|discard|abort]
                           [--relaunch auto|yes|no] [--detach] [--quiet]
 playkit-updater capture  --root <安装目录> [--dry-run] [--quiet]
@@ -125,6 +127,7 @@ playkit-updater repair   --root <安装目录> [--assume-official] [--if-needed]
 playkit-updater relaunch --root <安装目录> [--wait-pid <pid>]
                           [--wait-timeout <秒>] [--detach] [--quiet]
 playkit-updater rollback --root <安装目录> [--wait-pid <pid>]
+                          [--wait-timeout <秒>] [--request-id <id>]
                           [--relaunch auto|yes|no] [--detach] [--quiet]
 playkit-updater verify   --root <安装目录>
 playkit-updater status   --root <安装目录>
@@ -146,15 +149,15 @@ playkit-updater --version
   自动生效。所有 patch 会先在内存中解析并应用，任一目标失败时不写入任何
   配置，当前生成文件保持不变；从 `user/` 删除的脚本、字体或 script-opts
   也会在修复时移除对应的生成副本。
-- `relaunch`：等待指定 PID 退出后启动安装目录中的播放器。Lua 在自动修复
-  改变配置且当前未加载媒体时用它完成一次自动重启；`--detach` 让 worker 脱离
-  播放器进程，避免播放器退出时被一起结束。
-- `rollback`：把 `.previous` 换回 current；没有 previous 时明确失败。
+- `relaunch` 等待指定 PID 退出后启动安装目录中的播放器。自动修复需要重启时，
+  mpv 直接以分离模式启动该进程。
+- `rollback` 把 `.previous` 换回 current。备份缺失或版本信息无效时，helper
+  会在要求播放器退出前报错。
 - `verify`：只检查本地状态和配置哈希，不修改文件。
 - `status`：输出 `update-status.json` 的 JSON，供脚本或人工排查。
 
-`--detach` 由 Lua 使用：helper 再复制自身到系统临时目录并启动真正的 worker，
-初始进程立即返回，避免播放器退出时把 helper 一起结束。
+播放器内的安装和回滚通过 `--request-id` 关联状态。mpv 以分离模式启动 helper，
+并传入 `--detach`，让 helper 复制自身到系统临时目录并从那里执行目录交换。
 
 `repair --if-needed` 用退出码向 Lua 报告结果：
 

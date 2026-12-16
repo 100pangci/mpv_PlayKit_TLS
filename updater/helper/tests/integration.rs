@@ -504,10 +504,14 @@ fn full_install_captures_edits_preserves_user_layer_and_rolls_back() {
         root: root.clone(),
         wait_pid: 0,
         wait_timeout: Duration::from_secs(5),
+        request_id: Some("rollback-test".into()),
         relaunch: RelaunchPolicy::No,
         quiet: true,
     })
     .unwrap();
+    let status = read_status_file(&root).unwrap().unwrap();
+    assert_eq!(status.state, "rolled-back");
+    assert_eq!(status.request_id.as_deref(), Some("rollback-test"));
     assert_eq!(read_version(&root), OLD_VERSION);
     let old_conf = fs::read_to_string(root.join("portable_config/mpv.conf")).unwrap();
     assert_eq!(old_conf, "volume=70\nosc=yes\n");
@@ -1021,6 +1025,53 @@ fn capture_command_writes_auto_patches_without_swapping() {
 }
 
 #[test]
+fn rollback_mirrors_cleared_state_but_merges_user_records() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("playkit");
+    let previous = previous_path(&root);
+    setup_old_install(&previous);
+    write_package(&root, NEW_VERSION, true);
+    let backup = previous.join("portable_config");
+    let current = root.join("portable_config");
+    write_file(backup.join("watch_later/deleted"), "old");
+    write_file(backup.join("_cache/command_history.txt"), "old");
+    write_file(backup.join("_cache/unrelated"), "keep");
+    write_file(backup.join("user/screenshots/old.png"), "keep");
+    write_file(current.join("_cache/watch_later/unfinished"), "new");
+
+    rollback(&RollbackOptions {
+        root: root.clone(),
+        wait_pid: 0,
+        wait_timeout: Duration::from_secs(5),
+        request_id: None,
+        relaunch: RelaunchPolicy::No,
+        quiet: true,
+    })
+    .unwrap();
+
+    for path in [
+        "saved-props.json",
+        "update-check-state.json",
+        "_cache/command_history.txt",
+        "_cache/watch_later/movie.state",
+        "watch_later",
+    ] {
+        assert!(!current.join(path).exists(), "{path}");
+    }
+    assert_eq!(
+        fs::read(current.join("_cache/watch_later/unfinished")).unwrap(),
+        b"new"
+    );
+    for path in [
+        "_cache/unrelated",
+        "user/data/mpvHistory.log",
+        "user/screenshots/old.png",
+    ] {
+        assert!(current.join(path).is_file(), "{path}");
+    }
+}
+
+#[test]
 fn rollback_without_previous_is_blocked() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("playkit");
@@ -1028,13 +1079,19 @@ fn rollback_without_previous_is_blocked() {
     setup_old_install(&root);
     let error = rollback(&RollbackOptions {
         root: root.clone(),
-        wait_pid: 0,
-        wait_timeout: Duration::from_secs(5),
+        // A missing backup must fail before waiting for the player to exit.
+        wait_pid: std::process::id(),
+        wait_timeout: Duration::ZERO,
+        request_id: Some("missing-previous".into()),
         relaunch: RelaunchPolicy::No,
         quiet: true,
     })
     .unwrap_err();
     assert_eq!(error.kind, playkit_updater::util::ErrorKind::Blocked);
+    assert!(error.detail.contains("does not exist"), "{error}");
+    let status = read_status_file(&root).unwrap().unwrap();
+    assert_eq!(status.state, "failed");
+    assert_eq!(status.request_id.as_deref(), Some("missing-previous"));
     assert_eq!(read_version(&root), OLD_VERSION);
 }
 

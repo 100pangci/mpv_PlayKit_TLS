@@ -31,13 +31,13 @@ use crate::state::{
 };
 use crate::status::{Logger, Reporter};
 use crate::swap::{
-    acquire_lock, check_writable, cleanup_stale_temp_dirs, perform_rollback, perform_swap,
-    prepare_staging, relaunch, try_acquire_lock, wait_for_process, Layout,
+    acquire_lock, check_rollback, check_writable, cleanup_stale_temp_dirs, perform_rollback,
+    perform_swap, prepare_staging, relaunch, try_acquire_lock, wait_for_process, Layout,
 };
 use crate::util::{
     atomic_write, compare_versions, copy_file, copy_tree_merge, ensure_dir, human_size, io_context,
-    is_valid_repository, read_optional_json, remove_dir_all_retry, sha256_file, utc_now_iso,
-    Failure, Result,
+    is_valid_repository, read_optional_json, remove_dir_all_retry, remove_file_retry, sha256_file,
+    utc_now_iso, Failure, Result,
 };
 
 const MAX_PRESERVED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -864,28 +864,80 @@ fn preserve_user_data(source_portable: &Path, destination_portable: &Path) -> Re
     ensure_user_data_dir(destination_portable)
 }
 
-fn preserve_runtime(current_portable: &Path, staged_portable: &Path) -> Result<()> {
-    preserve_user_data(current_portable, staged_portable)?;
-    for relative in ["update-check-state.json", "saved-props.json"] {
-        let source = current_portable.join(relative);
-        if source.is_file() {
-            copy_file(&source, &staged_portable.join(relative))?;
-        }
+// Absence is meaningful for playback state. Never mistake an I/O error for
+// deletion or follow a linked directory when pruning a previous installation.
+fn runtime_path_exists(path: &Path, directory: bool) -> Result<bool> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(io_context(&format!("stat {}", path.display()), e)),
+    };
+    #[cfg(windows)]
+    let linked = {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT
+    };
+    #[cfg(not(windows))]
+    let linked = metadata.is_symlink();
+    if linked || (directory && !metadata.is_dir()) || (!directory && !metadata.is_file()) {
+        return Err(Failure::blocked(
+            "播放状态路径类型不匹配或指向链接，操作已停止。",
+            path.display().to_string(),
+        ));
     }
-    for relative in ["watch_later", "_cache/watch_later"] {
-        let source = current_portable.join(relative);
-        if source.is_dir() {
-            copy_tree_merge(&source, &staged_portable.join(relative), current_portable)?;
-        }
+    Ok(true)
+}
+
+fn mirror_playback_state(source: &Path, destination: &Path, directory: bool) -> Result<()> {
+    let exists = runtime_path_exists(destination, directory)?;
+    if !runtime_path_exists(source, directory)? {
+        return if !exists {
+            Ok(())
+        } else if directory {
+            remove_dir_all_retry(destination)
+        } else {
+            remove_file_retry(destination)
+        };
     }
-    let history = current_portable.join("_cache").join("command_history.txt");
-    if history.is_file() {
-        copy_file(
-            &history,
-            &staged_portable.join("_cache/command_history.txt"),
-        )?;
+    if !directory {
+        return copy_file(source, destination);
     }
 
+    ensure_dir(destination)?;
+    // Include destination-only entries so watching a file to completion
+    // doesn't bring back its earlier resume point on rollback.
+    let mut entries = BTreeMap::new();
+    for dir in [destination, source] {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            entries.insert(entry.file_name(), entry.file_type()?.is_dir());
+        }
+    }
+    for (name, is_dir) in entries {
+        mirror_playback_state(&source.join(&name), &destination.join(&name), is_dir)?;
+    }
+    Ok(())
+}
+
+fn preserve_runtime(current_portable: &Path, staged_portable: &Path) -> Result<()> {
+    for root in [current_portable, staged_portable] {
+        runtime_path_exists(root, true)?;
+        runtime_path_exists(&root.join("_cache"), true)?;
+    }
+    preserve_user_data(current_portable, staged_portable)?;
+    for (relative, directory) in [
+        ("update-check-state.json", false),
+        ("saved-props.json", false),
+        ("_cache/command_history.txt", false),
+        ("watch_later", true),
+        ("_cache/watch_later", true),
+    ] {
+        mirror_playback_state(
+            &current_portable.join(relative),
+            &staged_portable.join(relative),
+            directory,
+        )?;
+    }
     Ok(())
 }
 
@@ -1729,6 +1781,7 @@ pub struct RollbackOptions {
     pub root: PathBuf,
     pub wait_pid: u32,
     pub wait_timeout: Duration,
+    pub request_id: Option<String>,
     pub relaunch: RelaunchPolicy,
     pub quiet: bool,
 }
@@ -1736,7 +1789,8 @@ pub struct RollbackOptions {
 pub fn rollback(options: &RollbackOptions) -> Result<()> {
     let layout = Layout::new(&options.root)?;
     let logger = Logger::new(layout.log_path(), options.quiet);
-    let mut reporter = Reporter::new(&layout.root, None, logger);
+    let mut reporter =
+        Reporter::new(&layout.root, None, logger).with_request_id(options.request_id.clone());
     reporter.set("rolling-back", "正在回滚到上一个版本。", None);
     let result = rollback_inner(options, &layout, &mut reporter);
     match &result {
@@ -1753,6 +1807,10 @@ fn rollback_inner(
 ) -> Result<()> {
     let _lock = acquire_lock(layout)?;
     let platform = detect_platform(&layout.root, None)?;
+    check_rollback(layout)?;
+    runtime_path_exists(&layout.previous, true)?;
+    detect_platform(&layout.previous, Some(platform))?;
+    read_install_version(&layout.previous, platform)?;
     if options.wait_pid != 0 {
         reporter.set("waiting", "等待播放器退出后回滚。", None);
         wait_for_process(options.wait_pid, options.wait_timeout)?;
@@ -1762,9 +1820,9 @@ fn rollback_inner(
     // restoring it, using the same rules as an install.
     let current_portable = layout.root.join("portable_config");
     let previous_portable = layout.previous.join("portable_config");
-    if layout.previous.join("playkit-version.json").is_file() {
-        preserve_runtime(&current_portable, &previous_portable)?;
-    }
+    check_rollback(layout)?;
+    runtime_path_exists(&layout.previous, true)?;
+    preserve_runtime(&current_portable, &previous_portable)?;
     perform_rollback(layout)?;
     let should_relaunch = match options.relaunch {
         RelaunchPolicy::Yes => true,
@@ -1864,6 +1922,19 @@ mod tests {
             serde_json::to_vec(&data).unwrap(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn playback_mirror_does_not_delete_a_directory_in_place_of_a_file() {
+        let dir = tempdir().unwrap();
+        let current = dir.path().join("current");
+        let previous = dir.path().join("previous");
+        fs::create_dir_all(&current).unwrap();
+        let unexpected = previous.join("saved-props.json");
+        fs::create_dir_all(&unexpected).unwrap();
+        fs::write(unexpected.join("keep"), b"data").unwrap();
+        assert!(preserve_runtime(&current, &previous).is_err());
+        assert!(unexpected.join("keep").is_file());
     }
 
     #[test]

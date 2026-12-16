@@ -472,8 +472,8 @@ pub fn perform_swap(layout: &Layout, staged_package: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Roll back to the retained previous installation.
-pub fn perform_rollback(layout: &Layout) -> Result<()> {
+/// Check before asking the player to quit, and again just before the swap.
+pub fn check_rollback(layout: &Layout) -> Result<()> {
     if !layout.previous.is_dir() {
         return Err(Failure::blocked(
             "没有可回滚的上一个版本。",
@@ -486,6 +486,12 @@ pub fn perform_rollback(layout: &Layout) -> Result<()> {
             format!("{}", layout.previous.display()),
         ));
     }
+    Ok(())
+}
+
+/// Roll back to the retained previous installation.
+pub fn perform_rollback(layout: &Layout) -> Result<()> {
+    check_rollback(layout)?;
     let failed = layout.failed_path();
     rename_retry(&layout.root, &failed).map_err(|error| {
         Failure::failed(

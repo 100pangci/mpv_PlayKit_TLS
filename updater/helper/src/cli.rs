@@ -1,7 +1,7 @@
 //! Command-line parsing and dispatch.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::status::{Logger, Reporter};
@@ -17,13 +17,15 @@ playkit-updater {version}
 
 用法:
   playkit-updater install  --root <安装目录> --repository <owner/repo> --tag <tag>
-                            [--wait-pid <pid>] [--unmanaged capture|discard|abort]
+                            [--wait-pid <pid>] [--wait-timeout <秒>] [--request-id <id>]
+                            [--unmanaged capture|discard|abort]
                             [--relaunch auto|yes|no] [--detach] [--quiet]
   playkit-updater capture  --root <安装目录> [--dry-run] [--quiet]
   playkit-updater repair   --root <安装目录> [--assume-official] [--if-needed] [--quiet]
   playkit-updater relaunch --root <安装目录> [--wait-pid <pid>] [--wait-timeout <秒>]
                             [--detach] [--quiet]
-  playkit-updater rollback --root <安装目录> [--wait-pid <pid>]
+  playkit-updater rollback --root <安装目录> [--wait-pid <pid>] [--wait-timeout <秒>]
+                            [--request-id <id>]
                             [--relaunch auto|yes|no] [--detach] [--quiet]
   playkit-updater verify   --root <安装目录>
   playkit-updater status   --root <安装目录>
@@ -96,16 +98,8 @@ fn install(args: &[String]) -> Result<i32> {
             "此构建不接受 --source-dir；正式更新只允许从 GitHub HTTPS 下载。",
         ));
     }
-    let request_id = optional_value(args, "--request-id");
     if detach {
-        let result = detach_worker("install", args);
-        if let (Err(error), Some(_), Ok(layout)) = (&result, &request_id, Layout::new(&root)) {
-            let logger = Logger::new(layout.log_path(), quiet);
-            Reporter::new(&layout.root, None, logger)
-                .with_request_id(request_id)
-                .finish("failed", error.user.clone(), Some(error.detail.clone()));
-        }
-        return result;
+        return detach_worker("install", args, &root);
     }
     let options = InstallOptions {
         root,
@@ -114,7 +108,7 @@ fn install(args: &[String]) -> Result<i32> {
         platform,
         wait_pid,
         wait_timeout,
-        request_id,
+        request_id: optional_value(args, "--request-id"),
         unmanaged,
         relaunch,
         source_dir,
@@ -194,7 +188,7 @@ fn relaunch(args: &[String]) -> Result<i32> {
     );
     let quiet = has_flag(args, "--quiet");
     if has_flag(args, "--detach") {
-        return detach_worker("relaunch", args);
+        return detach_worker("relaunch", args, &root);
     }
     update::relaunch_player(&RelaunchOptions {
         root,
@@ -218,12 +212,13 @@ fn rollback(args: &[String]) -> Result<i32> {
     )?;
     let quiet = has_flag(args, "--quiet");
     if has_flag(args, "--detach") {
-        return detach_worker("rollback", args);
+        return detach_worker("rollback", args, &root);
     }
     update::rollback(&RollbackOptions {
         root,
         wait_pid,
         wait_timeout,
+        request_id: optional_value(args, "--request-id"),
         relaunch,
         quiet,
     })?;
@@ -257,7 +252,7 @@ fn status(args: &[String]) -> Result<i32> {
 
 /// The initial helper copies itself outside the installation and starts the
 /// real worker, so the swap cannot delete the executable that is running.
-fn detach_worker(command: &str, args: &[String]) -> Result<i32> {
+fn detach_worker(command: &str, args: &[String], root: &Path) -> Result<i32> {
     let mut forwarded: Vec<OsString> = Vec::with_capacity(args.len() + 1);
     forwarded.push(OsString::from(command));
     for arg in args {
@@ -266,7 +261,17 @@ fn detach_worker(command: &str, args: &[String]) -> Result<i32> {
         }
         forwarded.push(OsString::from(arg));
     }
-    crate::swap::spawn_detached_worker(&forwarded)?;
+    if let Err(error) = crate::swap::spawn_detached_worker(&forwarded) {
+        // mpv detaches as well, so the status file is the only way to
+        // signal a launch failure to a pending install or rollback.
+        if let (Some(id), Ok(layout)) = (optional_value(args, "--request-id"), Layout::new(root)) {
+            let logger = Logger::new(layout.log_path(), has_flag(args, "--quiet"));
+            Reporter::new(&layout.root, None, logger)
+                .with_request_id(Some(id))
+                .finish("failed", error.user.clone(), Some(error.detail.clone()));
+        }
+        return Err(error);
+    }
     Ok(0)
 }
 

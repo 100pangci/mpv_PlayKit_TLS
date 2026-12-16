@@ -1035,18 +1035,28 @@ fn split_value_for_kind(kind: ConfigKind, raw: &str) -> (String, Option<String>)
 }
 
 pub(crate) fn normalize_key(kind: ConfigKind, key: &str) -> String {
-    if kind == ConfigKind::Input {
-        key.split('-')
-            .map(normalize_input_stroke)
-            .collect::<Vec<_>>()
-            .join("-")
-    } else {
-        key.to_string()
+    if kind != ConfigKind::Input {
+        return key.to_string();
     }
+    // A leading or trailing '-' is itself a key (e.g. g-Ctrl+-).
+    let mut result = String::new();
+    let mut start = 0;
+    for (index, _) in key.match_indices('-') {
+        if index > start && index + 1 < key.len() {
+            result.push_str(&normalize_input_stroke(&key[start..index]));
+            result.push('-');
+            start = index + 1;
+        }
+    }
+    result.push_str(&normalize_input_stroke(&key[start..]));
+    result
 }
 
 fn normalize_input_stroke(stroke: &str) -> String {
     const MODIFIERS: [&str; 4] = ["shift", "ctrl", "alt", "meta"];
+    if stroke == "+" {
+        return stroke.to_string();
+    }
     let (prefix, name) = match stroke.strip_suffix("++") {
         Some(prefix) => (prefix, "+"),
         None => stroke.rsplit_once('+').unwrap_or(("", stroke)),
@@ -1063,9 +1073,9 @@ fn normalize_input_stroke(stroke: &str) -> String {
         modifiers[index] = true;
     }
 
-    // mpv folds Shift into the produced character, while special key names
-    // and modifier names are case-insensitive.
-    let name = if name.len() == 1 {
+    // SPACE and SHARP name printable characters. The literal '+' is
+    // special in mpv's modifier parser and retains an explicit Shift.
+    let name = if name.len() == 1 && name != "+" {
         let shifted = modifiers[0];
         modifiers[0] = false;
         if shifted {
@@ -1074,6 +1084,9 @@ fn normalize_input_stroke(stroke: &str) -> String {
             name.to_string()
         }
     } else {
+        if name.eq_ignore_ascii_case("space") || name.eq_ignore_ascii_case("sharp") {
+            modifiers[0] = false;
+        }
         name.to_ascii_lowercase()
     };
 
@@ -1640,6 +1653,48 @@ mod tests {
             updated.render(),
             "c cycle pause\nCtrl+c stop\nC cycle fullscreen\nShift+Ctrl+c stop\nCtrl+! ignore\n"
         );
+    }
+
+    #[test]
+    fn input_shift_matches_mpv_printable_and_special_keys() {
+        let kind = ConfigKind::Input;
+        for (left, right) in [
+            ("Shift+SPACE", "space"),
+            ("Ctrl+Shift+sharp", "ctrl+SHARP"),
+            ("Ctrl+Shift+-", "Ctrl+-"),
+            ("g-Shift+SPACE-Shift+-", "g-SPACE--"),
+            ("Shift+Ctrl++", "ctrl+shift++"),
+        ] {
+            assert!(kind.key_matches(left, right), "{left} = {right}");
+        }
+        for key in ["+", "Ctrl++", "ENTER", "F1", "MBTN_LEFT"] {
+            assert!(!kind.key_matches(key, &format!("Shift+{key}")), "{key}");
+        }
+    }
+
+    #[test]
+    fn capture_keeps_both_plus_bindings_and_matches_printable_aliases() {
+        let kind = ConfigKind::Input;
+        let official = doc(
+            "Ctrl++ cycle pause\nSPACE cycle mute\nCtrl+SHARP quit\n",
+            kind,
+        );
+        let current = doc(
+            "Ctrl++ cycle pause\nCtrl+Shift++ stop\nShift+SPACE cycle mute\nCtrl+Shift+SHARP quit\n",
+            kind,
+        );
+        let captured = capture_patch(&current, &official).unwrap();
+        assert_eq!(captured.keys.len(), 1);
+        assert_eq!(captured.keys[0].key, "Ctrl+Shift++");
+        verify_capture(&current, &official, &captured).unwrap();
+        let mut updated = official;
+        updated
+            .apply(&patch(
+                "schema=2\nShift+Ctrl++=stop\n-Shift+SPACE\n-Ctrl+Shift+SHARP\n",
+                kind,
+            ))
+            .unwrap();
+        assert_eq!(updated.render(), "Ctrl++ cycle pause\nShift+Ctrl++ stop\n");
     }
 
     #[test]

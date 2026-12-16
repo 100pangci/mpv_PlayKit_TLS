@@ -164,6 +164,15 @@ def main(argv: list[str] | None = None) -> int:
 
         log(version.partition(" Copyright")[0].splitlines()[0] if version else "mpv --version")
         run_test([*player, *runtime_options, sample], cwd=stage, timeout=args.timeout, env=env)
+        # Exercise the packaged Lua with controlled timers, media and worker
+        # responses. No live update or shutdown of an installed player.
+        run_test(
+            [
+                *player, *runtime_options, "--load-scripts=no",
+                f"--script={ROOT / 'tests/lua/smoke_update_check.lua'}", sample,
+            ],
+            cwd=stage, timeout=args.timeout, env=env,
+        )
         smoke_thumbnail(player, stage=stage, home=home, timeout=args.timeout, env=env)
 
         ytdlp_version = run_test([ytdlp, "--version"], cwd=stage, timeout=args.timeout, env=env)

@@ -49,9 +49,8 @@ wait_timeout=600
 | `relaunch` | `auto` | 更新后重启：`auto`、`yes` 或 `no` |
 | `wait_timeout` | `600` | 等待 mpv 退出的最长秒数（1–3600） |
 
-`relaunch=auto` 只在 helper 能确认 mpv 是从当前安装目录启动时重启；`yes`
-强制重启，`no` 只更新不重启。手动安装更新时，helper 校验安装包并准备好用户配置后，
-Lua 会正常退出播放器。`wait_timeout` 限制 helper 等待进程退出的最长时间。
+`relaunch=auto` 会在从播放器内发起安装或回滚后重启播放器。`yes` 强制重启，
+`no` 则让播放器保持关闭。`wait_timeout` 限制 helper 等待进程退出的最长时间。
 
 ## 联网门禁
 
@@ -92,9 +91,10 @@ updater/playkit-updater repair-auto --root <安装目录> --quiet
 helper 比较 patch、用户脚本、字体和 script-opts 的指纹与 `state.json`；
 没有变化时退出码为 3，不重写配置。有变化时重新应用 patch，并通过退出码
 0（配置或用户资源变化）或 4（没有变化）报告结果。退出码 0 且启动时没有加载媒体时，
-`auto_repair_relaunch=auto` 会启动 `relaunch --detach` worker，等待当前 mpv
-退出后再启动一次，让新配置在本次启动生效。已经加载媒体时不会自动退出，只
-提示手动重启。`auto_repair=no`、`state.disabled=true`
+`auto_repair_relaunch=auto` 会先显示重启提示，再检查一次媒体和播放列表。
+如果此时已打开文件或加入播放队列，播放器会继续运行，只提示手动重启。
+仍然空闲时，mpv 会以分离模式启动 `relaunch`，进程创建成功后正常退出。
+helper 等待当前 mpv 退出后再启动一次，让新配置生效。`auto_repair=no`、`state.disabled=true`
 都会关闭这条路径；`enabled=no` 在脚本开头直接返回，不会启动 helper。
 
 ## 状态文件
@@ -146,10 +146,11 @@ helper 比较 patch、用户脚本、字体和 script-opts 的指纹与 `state.j
 
 ## 安装、进度与失败
 
-选择安装后，Lua 每秒读取 `update-status.json`，用 `request_id` 识别本次安装，
-并把下载、校验和准备等进度显示在 OSD 上。收到本次安装的 `waiting` 状态后，
-Lua 正常退出 mpv。helper 等待进程退出，迁移最新的播放状态，再替换安装目录。
-安装成功后按 `relaunch` 设置决定是否启动新版。`installed`、`rolled-back`、
+选择安装或回滚后，Lua 轮询 `update-status.json`，用 `request_id` 识别本次操作。
+安装会先下载、校验安装包并准备用户配置，回滚会先检查上一版本的备份。
+只有收到标识匹配的 `waiting` 状态，Lua 才会正常退出 mpv。旧 helper 缺少标识时，
+仍可查看进度，需要手动退出。helper 等待进程退出，迁移最新的播放状态，再替换安装目录。
+操作成功后按 `relaunch` 设置决定是否重启。`installed`、`rolled-back`、
 `repaired`、`captured` 为终态并停止轮询。
 
 失败时 OSD 只显示简短原因，并提示：

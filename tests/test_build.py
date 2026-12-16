@@ -1657,12 +1657,23 @@ try {
                 portable / "watch_later" / "legacy.state",
                 portable / "saved-props.json",
                 portable / "update-check-state.json",
+                portable / "user" / "data" / "mpvHistory.log",
+                portable / "user" / "data" / "mpvBookmark.log",
+                portable / "user" / "screenshots" / "shot.png",
+                portable / "user" / "screenshot-tools" / "queue.jsonl",
+                portable / "user" / "patches" / "auto" / "v2" / "input.conf.patch",
+                portable / "user" / "scripts" / "mine.lua",
             ]
             transient = [portable / ".playkit" / name for name in ("update-status.json", "updater.log")]
             package_files = [Path("mpv.exe"), portable / "mpv.conf", portable / ".playkit" / "state.json"]
+            user_docs = [
+                portable / "user" / subdir / "README.md"
+                for subdir in ("", "patches", "scripts", "fonts", "script-opts", "data")
+            ]
+            source_only = portable / "user" / "data" / "private.log"
             for root, paths, contents in (
-                (source, runtime + transient + package_files, "source"),
-                (target, runtime + transient, "target"),
+                (source, runtime + transient + package_files + user_docs + [source_only], "source"),
+                (target, runtime + transient + [user_docs[0]], "target"),
             ):
                 for path in paths:
                     file = root / path
@@ -1701,6 +1712,12 @@ Copy-Package -Source $Source -Target $Fresh
             for path in package_files:
                 self.assertEqual((target / path).read_text(encoding="ascii"), "source", path)
                 self.assertEqual((fresh / path).read_text(encoding="ascii"), "source", path)
+            for path in user_docs:
+                expected = "target" if path == user_docs[0] else "source"
+                self.assertEqual((target / path).read_text(encoding="ascii"), expected, path)
+                self.assertEqual((fresh / path).read_text(encoding="ascii"), "source", path)
+            for root in (target, fresh):
+                self.assertFalse((root / source_only).exists())
 
     def test_linux_installer_is_a_placeholder(self) -> None:
         linux = ROOT / "installer" / "linux"
@@ -3439,10 +3456,12 @@ class WorkflowTests(unittest.TestCase):
         ):
             body = text[begin:finish]
             self.assertIn("updater_available()", body, name)
-        self.assertIn('"--wait-pid"', text[install:capture])
-        self.assertIn('"--detach"', text[install:capture])
-        self.assertIn('"--wait-pid"', text[rollback:repair])
-        self.assertIn('"--detach"', text[rollback:repair])
+        self.assertIn('run_swap_helper("install"', text[install:capture])
+        self.assertIn('run_swap_helper("rollback"', text[rollback:repair])
+        swap = text[text.index("local function run_swap_helper"):install]
+        for flag in ("--wait-pid", "--wait-timeout", "--request-id", "--detach"):
+            self.assertIn(f'"{flag}"', swap)
+        self.assertIn("run_helper(args, nil, true)", swap)
         bindings = (ROOT / "config" / "common" / "input.conf").read_text(encoding="utf-8")
         self.assertNotIn("script-binding update-check/", bindings)
         for name in ("check-now", "install-now", "capture-now", "rollback", "repair-now",

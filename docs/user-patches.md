@@ -102,7 +102,8 @@ target=input.conf
 `profiles.conf` 支持任意段名；`mpv.conf`、`input.conf`、`platform.conf` 和
 `script-opts` 使用 `[global]`。段名区分大小写，`global` 不区分大小写。
 `input.conf` 的字符键遵循 mpv 的按键规则。`c` 和 `C` 是两个键，`Shift+c`
-等价于 `C`。修饰键和特殊键名称不区分大小写。
+等价于 `C`。修饰键和特殊键名称不区分大小写。`Shift+SPACE` 和 `Shift+SHARP`
+分别等价于 `SPACE` 和 `SHARP`。`Ctrl++` 与 `Ctrl+Shift++` 可分别绑定。
 
 ### 行操作（schema 2）
 
@@ -307,5 +308,6 @@ Ctrl+u ignore
 ## 回滚
 
 菜单中的“回滚到上一版本”会把 `.previous` 换回当前安装。回滚恢复旧版本的
-配置和 patch，同时把当前的播放状态、历史、书签和截图记录合并到旧版本。
+配置和 patch。播放状态以当前安装为准，已清除的属性和续播记录不会恢复。
+历史、书签、截图和连拍记录合并到旧版本。
 回滚会删除被替换的新版本目录，下次成功更新时才会重新创建 `.previous`。
