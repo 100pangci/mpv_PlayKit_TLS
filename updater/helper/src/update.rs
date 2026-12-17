@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -99,6 +100,7 @@ pub struct InstallOptions {
     pub wait_pid: u32,
     pub wait_timeout: Duration,
     pub request_id: Option<String>,
+    pub require_exit_ack: bool,
     pub unmanaged: UnmanagedPolicy,
     pub relaunch: RelaunchPolicy,
     pub source_dir: Option<PathBuf>,
@@ -398,7 +400,13 @@ fn install_stage(
 
     if options.wait_pid != 0 {
         reporter.set("waiting", "等待播放器退出后安装更新。", None);
-        wait_for_process(options.wait_pid, options.wait_timeout)?;
+        wait_for_swap_exit(
+            layout,
+            options.wait_pid,
+            options.wait_timeout,
+            options.request_id.as_deref(),
+            options.require_exit_ack,
+        )?;
     }
 
     // The user may have changed the installation while we were preparing it.
@@ -1782,6 +1790,7 @@ pub struct RollbackOptions {
     pub wait_pid: u32,
     pub wait_timeout: Duration,
     pub request_id: Option<String>,
+    pub require_exit_ack: bool,
     pub relaunch: RelaunchPolicy,
     pub quiet: bool,
 }
@@ -1800,6 +1809,88 @@ pub fn rollback(options: &RollbackOptions) -> Result<()> {
     result
 }
 
+// A detached worker must not swap merely because the player later exited
+// on its own (e.g. after the UI stopped waiting for this request).
+fn wait_for_swap_exit(
+    layout: &Layout,
+    pid: u32,
+    timeout: Duration,
+    request_id: Option<&str>,
+    require_ack: bool,
+) -> Result<()> {
+    wait_for_process(pid, timeout)?;
+    if require_ack {
+        let path = layout.status_path().with_file_name("update-exit-ack");
+        let ack = fs::read_to_string(&path).ok();
+        if request_id.is_none() || ack.as_deref() != request_id {
+            return Err(Failure::blocked(
+                "播放器未确认本次退出，未替换安装目录。请重试。",
+                "missing or mismatched player exit acknowledgement",
+            ));
+        }
+        remove_file_retry(&path)?;
+    }
+    Ok(())
+}
+
+fn validate_rollback_backup(layout: &Layout, platform: &str) -> Result<()> {
+    check_rollback(layout)?;
+    runtime_path_exists(&layout.previous, true)?;
+    read_install_version(&layout.previous, platform)?;
+    let paths: &[&str] = if platform == "windows-x64" {
+        &["mpv.exe"]
+    } else {
+        &["mpv-playkit", "mpv/AppRun", "mpv/AppRun.sh", "mpv/bin/mpv"]
+    };
+    for relative in paths {
+        let path = layout.previous.join(relative);
+        let invalid = || {
+            Failure::blocked(
+                "备份中的播放器入口缺失或损坏，未执行回滚。",
+                path.display().to_string(),
+            )
+        };
+        // The bundled Linux launcher may use internal AppDir links. Allow
+        // those, but not a target outside the validated backup directory.
+        let resolved = fs::canonicalize(&path).map_err(|_| invalid())?;
+        if !resolved.starts_with(&layout.previous) || !resolved.is_file() {
+            return Err(invalid());
+        }
+        let mut file = fs::File::open(&resolved)
+            .map_err(|e| io_context(&format!("read {}", path.display()), e))?;
+        let mut header = [0; 4];
+        if file.read_exact(&mut header).is_err() {
+            return Err(invalid());
+        }
+        let valid_magic = if platform == "windows-x64" {
+            let mut offset = [0; 4];
+            header.starts_with(b"MZ")
+                && file.seek(SeekFrom::Start(0x3c)).is_ok()
+                && file.read_exact(&mut offset).is_ok()
+                && {
+                    let offset = u64::from(u32::from_le_bytes(offset));
+                    offset >= 0x40
+                        && file.seek(SeekFrom::Start(offset)).is_ok()
+                        && file.read_exact(&mut header).is_ok()
+                        && &header == b"PE\0\0"
+                }
+        } else {
+            header.starts_with(b"#!") || &header == b"\x7fELF"
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if file.metadata()?.permissions().mode() & 0o111 == 0 {
+                return Err(invalid());
+            }
+        }
+        if !valid_magic {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
 fn rollback_inner(
     options: &RollbackOptions,
     layout: &Layout,
@@ -1807,37 +1898,43 @@ fn rollback_inner(
 ) -> Result<()> {
     let _lock = acquire_lock(layout)?;
     let platform = detect_platform(&layout.root, None)?;
-    check_rollback(layout)?;
-    runtime_path_exists(&layout.previous, true)?;
-    detect_platform(&layout.previous, Some(platform))?;
-    read_install_version(&layout.previous, platform)?;
+    validate_rollback_backup(layout, platform)?;
     if options.wait_pid != 0 {
         reporter.set("waiting", "等待播放器退出后回滚。", None);
-        wait_for_process(options.wait_pid, options.wait_timeout)?;
+        wait_for_swap_exit(
+            layout,
+            options.wait_pid,
+            options.wait_timeout,
+            options.request_id.as_deref(),
+            options.require_exit_ack,
+        )?;
     }
+    validate_rollback_backup(layout, platform)?;
     reporter.set("rolling-back", "正在交换安装目录。", None);
     // Carry the current playback state into the previous package before
     // restoring it, using the same rules as an install.
     let current_portable = layout.root.join("portable_config");
     let previous_portable = layout.previous.join("portable_config");
-    check_rollback(layout)?;
-    runtime_path_exists(&layout.previous, true)?;
     preserve_runtime(&current_portable, &previous_portable)?;
-    perform_rollback(layout)?;
+    let recovery_path = perform_rollback(layout)?;
+    if let Some(recovery) = &recovery_path {
+        reporter.logger().warn(format!(
+            "无法将回滚前的安装移动到 .previous，已保留在 {}",
+            recovery.display()
+        ));
+    }
     let should_relaunch = match options.relaunch {
         RelaunchPolicy::Yes => true,
         RelaunchPolicy::No => false,
         RelaunchPolicy::Auto => options.wait_pid != 0,
     };
     if should_relaunch {
-        if let Err(error) = relaunch(layout, platform) {
-            reporter.finish(
-                "rolled-back",
-                "回滚完成，请手动启动播放器。",
-                Some(error.detail),
-            );
-            return Ok(());
-        }
+        relaunch(layout, platform).map_err(|error| {
+            Failure::failed(
+                "已恢复备份，但播放器未能启动。回滚前的版本仍已保留。",
+                error.detail,
+            )
+        })?;
     }
     Ok(())
 }
@@ -1922,6 +2019,26 @@ mod tests {
             serde_json::to_vec(&data).unwrap(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn detached_swap_requires_matching_exit_ack_even_after_pid_exits() {
+        let dir = tempdir().unwrap();
+        let layout = Layout::new(dir.path()).unwrap();
+        let path = layout.status_path().with_file_name("update-exit-ack");
+        ensure_dir(path.parent().unwrap()).unwrap();
+        for wrong in [None, Some("different-request")] {
+            if let Some(wrong) = wrong {
+                fs::write(&path, wrong).unwrap();
+            }
+            assert!(
+                wait_for_swap_exit(&layout, 0, Duration::ZERO, Some("this-request"), true).is_err()
+            );
+        }
+        fs::write(&path, "this-request").unwrap();
+        wait_for_swap_exit(&layout, 0, Duration::ZERO, Some("this-request"), true).unwrap();
+        assert!(!path.exists());
+        wait_for_swap_exit(&layout, 0, Duration::ZERO, None, false).unwrap();
     }
 
     #[test]

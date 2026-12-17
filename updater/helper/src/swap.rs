@@ -490,7 +490,7 @@ pub fn check_rollback(layout: &Layout) -> Result<()> {
 }
 
 /// Roll back to the retained previous installation.
-pub fn perform_rollback(layout: &Layout) -> Result<()> {
+pub fn perform_rollback(layout: &Layout) -> Result<Option<PathBuf>> {
     check_rollback(layout)?;
     let failed = layout.failed_path();
     rename_retry(&layout.root, &failed).map_err(|error| {
@@ -518,9 +518,14 @@ pub fn perform_rollback(layout: &Layout) -> Result<()> {
             },
         ));
     }
+    // Keep the replaced installation available for reversing this rollback.
+    // If the last rename fails, the player is restored and the recovery
+    // directory is still intact; never delete it to finish the operation.
+    let recovery = rename_retry(&failed, &layout.previous)
+        .err()
+        .map(|_| failed);
     sync_parent(&layout.parent);
-    let _ = remove_dir_all_retry(&failed);
-    Ok(())
+    Ok(recovery)
 }
 
 pub fn relaunch(layout: &Layout, platform: &str) -> Result<()> {
@@ -630,7 +635,10 @@ mod tests {
         perform_rollback(&layout).unwrap();
         assert_eq!(fs::read(root.join("playkit-version.json")).unwrap(), b"old");
         assert!(root.join("old.txt").is_file());
-        assert!(!layout.previous.exists());
+        assert!(layout.previous.join("new.txt").is_file());
+        perform_rollback(&layout).unwrap();
+        assert!(root.join("new.txt").is_file());
+        assert!(layout.previous.join("old.txt").is_file());
     }
 
     #[test]

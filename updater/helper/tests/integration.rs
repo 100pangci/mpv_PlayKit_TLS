@@ -187,16 +187,35 @@ fn inventory_hashes(portable: &Path) -> BTreeMap<String, String> {
     result
 }
 
+fn write_executable(path: PathBuf) {
+    write_file(&path, b"#!/bin/sh\nexit 0\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 fn write_package(root: &Path, version: &str, new_version: bool) {
     fs::create_dir_all(root).unwrap();
     let portable = root.join("portable_config");
     write_portable(&portable, version, new_version);
-    write_file(root.join(marker_name()), b"binary");
+    if cfg!(windows) {
+        let mut header = [0; 68];
+        header[..2].copy_from_slice(b"MZ");
+        header[0x3c] = 0x40;
+        header[0x40..].copy_from_slice(b"PE\0\0");
+        write_file(root.join(marker_name()), header);
+    } else {
+        write_executable(root.join(marker_name()));
+    }
     if cfg!(windows) {
         write_file(root.join("yt-dlp.exe"), b"yt-dlp");
         write_file(root.join("updater").join(helper_name()), b"helper");
     } else {
-        write_file(root.join("mpv/AppRun"), b"apprun");
+        for path in ["mpv/AppRun", "mpv/AppRun.sh", "mpv/bin/mpv"] {
+            write_executable(root.join(path));
+        }
         write_file(root.join("yt-dlp"), b"yt-dlp");
         write_file(root.join("updater").join(helper_name()), b"helper");
     }
@@ -380,6 +399,7 @@ fn install_options(root: &Path, release: &Path, policy: UnmanagedPolicy) -> Inst
         wait_pid: 0,
         wait_timeout: Duration::from_secs(5),
         request_id: None,
+        require_exit_ack: false,
         unmanaged: policy,
         relaunch: RelaunchPolicy::No,
         source_dir: Some(release.to_path_buf()),
@@ -505,6 +525,7 @@ fn full_install_captures_edits_preserves_user_layer_and_rolls_back() {
         wait_pid: 0,
         wait_timeout: Duration::from_secs(5),
         request_id: Some("rollback-test".into()),
+        require_exit_ack: false,
         relaunch: RelaunchPolicy::No,
         quiet: true,
     })
@@ -515,7 +536,7 @@ fn full_install_captures_edits_preserves_user_layer_and_rolls_back() {
     assert_eq!(read_version(&root), OLD_VERSION);
     let old_conf = fs::read_to_string(root.join("portable_config/mpv.conf")).unwrap();
     assert_eq!(old_conf, "volume=70\nosc=yes\n");
-    assert!(!previous_path(&root).exists());
+    assert_eq!(read_version(&previous_path(&root)), NEW_VERSION);
     assert!(root.join("portable_config/scripts/mine.lua").is_file());
     assert_eq!(
         fs::read_to_string(root.join("portable_config/user/data/mpvHistory.log")).unwrap(),
@@ -1044,6 +1065,7 @@ fn rollback_mirrors_cleared_state_but_merges_user_records() {
         wait_pid: 0,
         wait_timeout: Duration::from_secs(5),
         request_id: None,
+        require_exit_ack: false,
         relaunch: RelaunchPolicy::No,
         quiet: true,
     })
@@ -1072,6 +1094,36 @@ fn rollback_mirrors_cleared_state_but_merges_user_records() {
 }
 
 #[test]
+fn rollback_rejects_broken_backup_entry_before_waiting() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("playkit");
+    let backup = previous_path(&root);
+    for file in if cfg!(windows) {
+        vec![marker_name()]
+    } else {
+        vec![marker_name(), "mpv/AppRun"]
+    } {
+        setup_old_install(&backup);
+        write_package(&root, NEW_VERSION, true);
+        write_file(backup.join(file), b"");
+        let error = rollback(&RollbackOptions {
+            root: root.clone(),
+            wait_pid: std::process::id(),
+            wait_timeout: Duration::ZERO,
+            request_id: Some("corrupt-previous".into()),
+            require_exit_ack: false,
+            relaunch: RelaunchPolicy::No,
+            quiet: true,
+        })
+        .unwrap_err();
+        assert!(error.detail.contains(file), "{error}");
+        assert_eq!(read_version(&root), NEW_VERSION);
+        assert_eq!(read_version(&backup), OLD_VERSION);
+        assert_eq!(read_status_file(&root).unwrap().unwrap().state, "failed");
+    }
+}
+
+#[test]
 fn rollback_without_previous_is_blocked() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("playkit");
@@ -1083,6 +1135,7 @@ fn rollback_without_previous_is_blocked() {
         wait_pid: std::process::id(),
         wait_timeout: Duration::ZERO,
         request_id: Some("missing-previous".into()),
+        require_exit_ack: false,
         relaunch: RelaunchPolicy::No,
         quiet: true,
     })

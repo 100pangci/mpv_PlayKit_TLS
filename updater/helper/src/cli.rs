@@ -109,6 +109,7 @@ fn install(args: &[String]) -> Result<i32> {
         wait_pid,
         wait_timeout,
         request_id: optional_value(args, "--request-id"),
+        require_exit_ack: has_flag(args, "--require-exit-ack"),
         unmanaged,
         relaunch,
         source_dir,
@@ -219,6 +220,7 @@ fn rollback(args: &[String]) -> Result<i32> {
         wait_pid,
         wait_timeout,
         request_id: optional_value(args, "--request-id"),
+        require_exit_ack: has_flag(args, "--require-exit-ack"),
         relaunch,
         quiet,
     })?;

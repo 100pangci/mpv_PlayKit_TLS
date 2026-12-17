@@ -4,9 +4,10 @@ local player = require "mp"
 local utils = require "mp.utils"
 local checker = player.command_native({ "expand-path", "~~/scripts/update-check.lua" })
 local status_path = "~~/.playkit/update-status.json"
+local ack_path = "~~/.playkit/update-exit-ack"
 
 local function setup()
-	local state = { bindings = {}, timers = {}, properties = {}, launches = {} }
+	local state = { bindings = {}, timers = {}, properties = {}, launches = {}, now = 0 }
 	local files = {
 		["~~/../playkit-version.json"] = '{"playkit_version":"ci"}',
 		["~~/update-check-state.json"] = '{"last_repaired_version":"ci"}',
@@ -14,6 +15,14 @@ local function setup()
 	}
 	state.files = files
 	io.open = function(path, mode)
+		if mode == "wb" then
+			assert(path == ack_path)
+			if state.ack_error then return nil end
+			return {
+				write = function(_, value) files[path] = value; return true end,
+				close = function() return true end,
+			}
+		end
 		assert(mode == "rb")
 		if not files[path] then return nil end
 		return { read = function() return files[path] end, close = function() end }
@@ -28,6 +37,7 @@ local function setup()
 	package.loaded.mp = {
 		msg = player.msg,
 		osd_message = function() end,
+		get_time = function() return state.now end,
 		get_property = function(name) return state.properties[name] end,
 		add_key_binding = function(_, name, fn) state.bindings[name] = fn end,
 		add_timeout = function(delay, fn) state.timers[delay] = fn end,
@@ -65,13 +75,44 @@ local function test()
 	local rollback = setup()
 	rollback.bindings.rollback()
 	local flags = check_worker(rollback, "rollback")
-	assert(flags["--detach"] and flags["--request-id"])
+	assert(flags["--detach"] and flags["--request-id"] and flags["--require-exit-ack"])
 	for _, id in ipairs({ "unrelated", false, flags["--request-id"] }) do
 		rollback.files[status_path] = utils.format_json({ state = "waiting", request_id = id or nil })
 		rollback.poll()
 		assert((rollback.quit == true) == (id == flags["--request-id"]))
 	end
-	assert(not rollback.poll)
+	assert(not rollback.poll and rollback.files[ack_path] == flags["--request-id"])
+
+	local stuck = setup()
+	stuck.bindings.rollback()
+	local stuck_id = check_worker(stuck, "rollback")["--request-id"]
+	stuck.files[status_path] = utils.format_json({ state = "rolling-back", request_id = stuck_id, updated_at = "1" })
+	stuck.poll()
+	stuck.now = 179
+	stuck.files[status_path] = utils.format_json({ state = "rolling-back", request_id = stuck_id, updated_at = "2" })
+	stuck.poll()
+	stuck.now = 180
+	stuck.files[status_path] = utils.format_json({ state = "waiting", request_id = "other" })
+	stuck.poll()
+	assert(stuck.poll and not stuck.quit)
+	stuck.now = 360
+	stuck.poll()
+	assert(not stuck.poll and not stuck.quit and not stuck.files[ack_path])
+	stuck.bindings.rollback()
+	assert(#stuck.launches == 2 and stuck.poll)
+	stuck.files[status_path] = utils.format_json({ state = "waiting", request_id = stuck_id })
+	stuck.poll()
+	assert(not stuck.quit and not stuck.files[ack_path])
+
+	local cannot_ack = setup()
+	cannot_ack.bindings.rollback()
+	local cannot_ack_id = check_worker(cannot_ack, "rollback")["--request-id"]
+	cannot_ack.ack_error = true
+	cannot_ack.files[status_path] = utils.format_json({ state = "waiting", request_id = cannot_ack_id })
+	cannot_ack.poll()
+	assert(not cannot_ack.quit and not cannot_ack.poll)
+	cannot_ack.bindings.rollback()
+	assert(#cannot_ack.launches == 2)
 
 	for _, scenario in ipairs({ "idle", "playing", "queued", "failed" }) do
 		local repair = setup()
