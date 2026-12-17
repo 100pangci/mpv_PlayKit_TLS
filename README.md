@@ -1,5 +1,11 @@
 # mpv PlayKit TLS
 
+<a name="project-top"></a>
+
+<p align="center"><img src=".github/readme-banner.svg" width="100%" alt="Media / Windows + Linux — A portable cinema"></p>
+
+<p align="center"><a href="#guide-2">下载与使用</a> &nbsp; · &nbsp; <a href="#guide-3">播放增强</a> &nbsp; · &nbsp; <a href="#guide-4">更新策略</a></p>
+
 面向 Windows x64 与 Linux x64 的便携式 mpv 发行版。本仓库只保存配置、原创 Lua、
 平台适配、构建脚本和上游来源定义；mpv、yt-dlp、uosc、字体等第三方文件在构建时
 从上游下载并校验，不长期入库。
@@ -61,6 +67,8 @@ BSD-2-Clause；完整许可证文本随包放在 `licenses/eisa01-mpv-scripts/LI
 配置；动态裁切已确认其原始上游为 Ashyni/mpv-scripts。感谢这些项目及其作者的
 开源分享。
 
+<a name="guide-2"></a>
+
 ## 下载与使用
 
 发布页：<https://github.com/100pangci/mpv_PlayKit_TLS/releases>
@@ -82,6 +90,8 @@ BSD-2-Clause；完整许可证文本随包放在 `licenses/eisa01-mpv-scripts/LI
 
 `portable_config/` 是完整配置目录。第三方组件的许可证原文位于包内 `licenses/`，
 `licenses/INDEX.json` 记录每个文件的来源和 SHA-256。
+
+<a name="guide-3"></a>
 
 ## 播放增强
 
@@ -171,6 +181,8 @@ API，Windows 与 Linux 共用同一份逻辑。按 `Alt+p` 或选择原生菜�
 保持原样；切换过程中不会删除用户的 `vf`。检测要求 `hwdec=no` 或 `*-copy`，本
 发行版默认的 `auto-copy` 满足要求。`detect_limit`、`fast_change_timer`、
 `ratio_timer`、`prevent_change_*` 等参数见 `dynamic_crop.conf` 与上游文件头说明。
+
+<a name="guide-4"></a>
 
 ## 更新策略
 
@@ -320,3 +332,7 @@ helper/umpv 版本/大小/SHA-256、Linux 可执行位）。任何一项失败�
 - [umpv 单实例启动器](docs/umpv.md)
 - [Lua 处置清单](docs/lua-disposition.md)
 - [基线审计摘要](docs/baseline-audit.md)
+
+---
+
+<p align="center"><a href="https://github.com/100pangci">100pangci</a> &nbsp; · &nbsp; <a href="#project-top">↑ mpv_PlayKit_TLS</a></p>
