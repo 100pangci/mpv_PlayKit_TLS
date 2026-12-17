@@ -146,7 +146,7 @@ class UserDataRustContractTests(unittest.TestCase):
         )
         self.assertLess(
             rollback.index("preserve_runtime("),
-            rollback.index("perform_rollback(layout)?;"),
+            rollback.index("perform_rollback(layout)?"),
         )
 
         repair = text[text.index("fn repair_inner") : text.index("fn state_has_snapshots")]

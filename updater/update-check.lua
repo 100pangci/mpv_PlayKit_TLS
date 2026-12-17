@@ -59,6 +59,7 @@ local root_path = mp.command_native({ "expand-path", "~~/.." })
 local helper_name = platform == "windows" and "playkit-updater.exe" or "playkit-updater"
 local helper_path = mp.command_native({ "expand-path", "~~/../updater/" .. helper_name })
 local status_path = mp.command_native({ "expand-path", "~~/.playkit/update-status.json" })
+local exit_ack_path = mp.command_native({ "expand-path", "~~/.playkit/update-exit-ack" })
 
 local state = {
 	schema = 1,
@@ -372,27 +373,61 @@ local status_timer = nil
 local last_status_key = nil
 local status_request_id = nil
 local request_sequence = 0
+local status_deadline = nil
+local status_heartbeat = nil
+-- Separate from wait_timeout: this bounds silence before the helper is ready.
+local STATUS_SILENCE_SECONDS = 180
 
 local function stop_status_polling()
 	status_request_id = nil
+	status_deadline = nil
+	status_heartbeat = nil
 	if status_timer then
 		status_timer:kill()
 		status_timer = nil
 	end
 end
 
+local function acknowledge_exit(request_id)
+	local file = io.open(exit_ack_path, "wb")
+	if not file then return false end
+	local written = file:write(request_id)
+	local closed = file:close()
+	return written ~= nil and closed ~= nil
+end
+
 local function poll_update_status()
 	local status = read_json_file(status_path, 128 * 1024)
-	if not status or type(status.state) ~= "string" then return end
-	-- A helper from an older package ignores --request-id and writes status
-	-- files without it; keep showing those states, but only quit on a waiting
-	-- state that this script requested.
-	if status_request_id and status.request_id and status.request_id ~= status_request_id then return end
-	if status.state == "waiting" and status_request_id and status.request_id == status_request_id then
+	-- Older helpers omit request_id: show their status, but never let it
+	-- authorize an automatic quit. Foreign status doesn't extend the deadline.
+	local matching = status and status_request_id and status.request_id == status_request_id
+	if matching and type(status.state) == "string" then
+		local heartbeat = table.concat({
+			status.state, tostring(status.updated_at), tostring(status.progress), tostring(status.message),
+		}, "|")
+		if heartbeat ~= status_heartbeat then
+			status_heartbeat = heartbeat
+			status_deadline = mp.get_time() + STATUS_SILENCE_SECONDS
+		end
+	end
+	if status_deadline and mp.get_time() >= status_deadline then
 		stop_status_polling()
-		mp.commandv("quit")
+		mp.osd_message("更新器长时间未报告进度，播放器未退出；请重试或查看更新日志", 12)
 		return
 	end
+	if not status or type(status.state) ~= "string" then return end
+	if status_request_id and status.request_id and not matching then return end
+	if status.state == "waiting" and matching then
+		local acknowledged = acknowledge_exit(status_request_id)
+		stop_status_polling()
+		if acknowledged then
+			mp.commandv("quit")
+		else
+			mp.osd_message("无法确认本次退出，播放器未退出；请检查安装目录权限后重试", 12)
+		end
+		return
+	end
+
 	local key = status.state .. "|" .. tostring(status.message) .. "|" .. tostring(status.progress)
 	if key == last_status_key then return end
 	last_status_key = key
@@ -432,12 +467,15 @@ local function start_status_polling(request_id, interval)
 	local previous = request_id and read_json_file(status_path, 128 * 1024)
 	if not previous or not previous.request_id then os.remove(status_path) end
 	status_request_id = request_id
+	status_deadline = request_id and (mp.get_time() + STATUS_SILENCE_SECONDS) or nil
+	status_heartbeat = nil
 	last_status_key = nil
 	status_timer = mp.add_periodic_timer(interval or 1, poll_update_status)
 	return true
 end
 
 local function run_helper(args, on_success, detached)
+	local timer = status_timer
 	-- A Windows mpv subprocess can remain pending until the worker exits.
 	-- Detach in mpv as well when the worker must wait for mpv to quit.
 	mp.command_native_async({
@@ -452,6 +490,7 @@ local function run_helper(args, on_success, detached)
 			if on_success then on_success() end
 			return
 		end
+		if status_timer ~= timer then return end
 		stop_status_polling()
 		local detail = ""
 		if result and type(result.stderr) == "string" and #result.stderr > 0 then
@@ -508,6 +547,7 @@ local function run_swap_helper(command, message, extra)
 		helper_path, command,
 		"--root", root_path,
 		"--request-id", id,
+		"--require-exit-ack",
 		"--wait-pid", pid,
 		"--wait-timeout", tostring(timeout),
 		"--relaunch", relaunch_policy(),
