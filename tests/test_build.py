@@ -1457,6 +1457,12 @@ class LicenseIndexTests(unittest.TestCase):
 
 
 class UoscPatchTests(unittest.TestCase):
+    def test_input_header_does_not_create_uosc_menu_items(self) -> None:
+        bindings = (ROOT / "config" / "common" / "input.conf").read_text(encoding="utf-8")
+        header, section, _ = bindings.partition("# ---- uosc menu:")
+        self.assertTrue(section)
+        self.assertNotRegex(header, r"#(?:!|menu:)")
+
     def test_patch_is_applied_and_idempotent(self) -> None:
         from build.patch_uosc import MARKER, OBSERVER_ANCHOR, SCALE_ANCHOR, patch_uosc
 

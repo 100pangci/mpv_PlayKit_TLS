@@ -927,6 +927,20 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 					action.target, tonumber(action.t0) or 0, tonumber(action.delta) or 0,
 					self.seek_commits)
 			end
+		elseif kind == "screenshot" then
+			-- Never capture the window/OSD or toggle subtitle visibility.
+			mp.commandv("screenshot", action.mode)
+			self:debug("screenshot mode=%s", action.mode)
+		elseif kind == "frame_step" then
+			-- Native forward stepping briefly resumes decoding and auto-pauses.
+			-- Do not queue more steps while decoding or seeking backwards.
+			if mp.get_property_native("seekable") ~= false and not mp.get_property_native("seeking")
+				and (action.first or mp.get_property_native("pause")) then
+				if action.first then self:write_property("pause", true, false, "frame-step") end
+				local command = action.forward and "frame-step" or "frame-back-step"
+				mp.commandv("no-osd", command)
+				self:debug("frame gesture %s", command)
+			end
 		elseif kind == "tap_center" then
 			mp.commandv("cycle", "pause")
 			self:debug("double tap center -> cycle pause")

@@ -21,7 +21,10 @@
 双击 `windows\install.cmd` 打开图形界面。安装程序只写入当前用户
 （`HKCU`），不需要管理员权限，也不会修改系统级 `HKLM` 或文件默认关联。
 
-默认安装位置：`%LOCALAPPDATA%\Programs\mpv-playkit`。
+**先把整个解压文件夹放到准备长期使用的位置，再运行安装脚本。** 图形界面
+直接显示 `mpv.exe` 所在目录。安装和静默安装默认都在此目录就地注册，无需选择路径，
+不会复制播放器、重写配置或清理播放记录。重复安装可刷新注册。移动文件夹前请先卸载
+系统集成，移动后在新位置重新运行安装脚本。
 
 图形界面可选项：
 
@@ -41,11 +44,11 @@
 
 ```bat
 installer\windows\install.cmd -Silent
-installer\windows\install.cmd -Silent -InstallDir "D:\Apps\mpv-playkit" -NoDesktopShortcut
+installer\windows\install.cmd -Silent -NoDesktopShortcut
 installer\windows\install.cmd -Silent -NoContextMenu -NoFileAssociations
 ```
 
-可用参数：`-Silent`、`-InstallDir <目录>`、`-NoDesktopShortcut`、
+常用参数包括 `-Silent`、`-NoDesktopShortcut`、
 `-NoStartMenuShortcut`、`-NoContextMenu`、`-NoFileAssociations`、`-Launch`。
 
 卸载：开始菜单中的“卸载 mpv PlayKit”，或
@@ -55,10 +58,17 @@ installer\windows\uninstall.cmd
 installer\windows\uninstall.cmd -Silent [-KeepUserData]
 ```
 
-卸载会删除快捷方式、`HKCU` 下的 ProgID / “打开方式” / 右键菜单 / 卸载项，
-以及安装目录。`-KeepUserData` 只保留 `portable_config`（配置与个人数据）。
+就地安装的卸载只移除快捷方式、当前用户的注册项和卸载入口，保留解压文件夹与
+全部内容。旧安装缺少安装方式记录时同样保留文件。需要完全移除时，可在卸载后自行
+确认文件夹中的个人数据并手动删除。更新播放器请使用播放器内更新功能。
 
-实现说明：
+### 兼容已有部署脚本
+
+只有显式传入 `-Silent -InstallDir <其他目录>` 时才执行复制安装。请使用独立目录。
+此模式下，卸载会删除该安装目录，`-KeepUserData` 只保留 `portable_config`。
+若目标与当前解压目录相同，仍按就地安装处理。
+
+以下复制和覆盖规则仅适用于复制安装。
 
 - 安装时跳过源目录 `portable_config` 中的 `_cache`、`watch_later`、
   `saved-props.json`、`update-check-state.json`、`.playkit\update-status.json`
@@ -75,8 +85,11 @@ installer\windows\uninstall.cmd -Silent [-KeepUserData]
 - 复制完成后调用新包的 `repair`，以新官方配置重建 `.playkit\official` 与
   `.playkit\generated`，重新应用手动/自动 patch 和用户脚本、字体、script-opts。
   因此安装器覆盖安装与播放器内自动更新的结果一致。
-- 升级时重新运行安装程序即可覆盖程序文件；`portable_config\user` 与用户数据
+- 升级时使用相同的静默复制参数即可覆盖程序文件；`portable_config\user` 与用户数据
   不会被删除。安装目录中额外的用户文件不会被删除。
+
+### 当前用户注册项
+
 - 注册内容对应原版 `mpv.com --register` / `umpv-install.bat` 的用户级部分：
   ProgID（默认动词 `play`）、`Applications\mpv.exe`、逐扩展名
   `OpenWithProgids`、`SupportedTypes`、`SystemFileAssociations\video/audio`
