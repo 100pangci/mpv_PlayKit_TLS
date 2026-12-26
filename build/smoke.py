@@ -303,6 +303,18 @@ def main(argv: list[str] | None = None) -> int:
 
         log(version.partition(" Copyright")[0].splitlines()[0] if version else "mpv --version")
         run_test([*player, *runtime_options, sample], cwd=stage, timeout=args.timeout, env=env)
+        # Exercise the actual input dispatch with all packaged scripts present.
+        # Use a fresh log, separate from the ordinary playback smoke above.
+        run_test(
+            [
+                *player, *(opt for opt in runtime_options if not opt.startswith("--frames=")),
+                "--pause", "--keep-open=yes", "--msg-level=all=info",
+                "--script-opts-append=SimpleHistory-log_file=privacy.log",
+                f"--script={ROOT / 'tests/lua/smoke_history.lua'}", sample,
+            ],
+            cwd=stage, timeout=args.timeout, env=env,
+            required_output="HISTORY_PRIVACY_OK",
+        )
         # Exercise the packaged Lua with controlled timers, media and worker
         # responses. No live update or shutdown of an installed player.
         run_test(
