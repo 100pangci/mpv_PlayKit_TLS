@@ -247,9 +247,10 @@ end
 -- ghost gesture.
 function Gestures:cancel(now, reason, actions_external)
 	local actions = actions_external or {}
+	local had_pending = self.pending_single ~= nil or self.chain ~= nil or self.two_tap ~= nil
+	self.two_tap = nil
 	self:run_timers(now, actions)
 	local round = self.round
-	local had_pending = self.pending_single ~= nil or self.chain ~= nil
 	if round then
 		if round.phase == "wait_all" or round.phase == "blocked" then
 			-- Already canceled; keep the quarantine until all fingers lift.
@@ -272,9 +273,6 @@ function Gestures:cancel(now, reason, actions_external)
 	end
 	if self.chain then
 		self.chain = nil
-	end
-	if self.two_tap then
-		self.two_tap = nil
 	end
 	if not round and had_pending then
 		self:action(actions, { type = "canceled", reason = reason or "cancel" })
@@ -325,7 +323,11 @@ function Gestures:run_timers(now, actions)
 		self.chain = nil
 	end
 	if self.two_tap and self.two_tap.deadline <= now then
+		local tap = self.two_tap
 		self.two_tap = nil
+		if not round and self.mode == "touch" and not self.locked then
+			self:action(actions, { type = "two_tap", epoch = tap.epoch, paused = tap.paused })
+		end
 	end
 end
 
@@ -411,7 +413,11 @@ function Gestures:start_round(cur, added_ids, ctx, now, actions)
 		ignored = {},
 		last_x = nil, last_y = nil,
 		origins = {},
+		-- Claim the first tap on the next DOWN, so its deadline cannot
+		-- toggle playback while a second tap or a drag is in progress.
+		previous_two_tap = self.two_tap,
 	}
+	self.two_tap = nil
 	self.round = round
 	self:action(actions, { type = "round_start" })
 
@@ -800,6 +806,11 @@ function Gestures:update_two_finger(round, cur, moved_ids, now, actions)
 	local mid_move = math.sqrt(mid_dx * mid_dx + mid_dy * mid_dy)
 	local dist_change = math.abs(point_distance(p1.x, p1.y, p2.x, p2.y) - bx.distance0)
 	local deadzone = self.options.deadzone
+	-- Once either finger leaves the tap area, returning must not toggle pause.
+	if point_distance(p1.x, p1.y, bx.x1, bx.y1) > deadzone
+		or point_distance(p2.x, p2.y, bx.x2, bx.y2) > deadzone then
+		two.tap_eligible = false
+	end
 	local over_threshold = two.max_move[id1] > deadzone or two.max_move[id2] > deadzone
 		or mid_move > deadzone or dist_change > deadzone
 	-- Decide once. A pinch can pan horizontally after it starts, whereas a
@@ -884,9 +895,8 @@ function Gestures:finish_two_finger(round, now, actions, reason)
 	local two = round.two
 	if not two or two.cleaned then return end
 	two.cleaned = true
-	-- Evaluate a two-finger tap only when both fingers have lifted and the
-	-- round never evolved into pinch/pan or movement.
-	if two.tap_eligible and not two.tap_canceled and not two.activated then
+	-- Only stationary pairs on the video surface can toggle playback.
+	if reason == "lift" and two.tap_eligible and not two.tap_canceled and not two.activated then
 		local ctx = round.ctx
 		local t1 = two.lift_times[two.ids[1]] or now
 		local t2 = two.lift_times[two.ids[2]] or now
@@ -905,15 +915,14 @@ function Gestures:finish_two_finger(round, now, actions, reason)
 				id == two.ids[1] and bx.y1 or bx.y2) <= self.options.deadzone
 		end
 		if not moved_ok(two.ids[1]) or not moved_ok(two.ids[2]) then eligible = false end
-		if not ctx.is_idle and ctx.is_video and not ctx.is_image then
+		if video_ready(ctx) then
 			-- Two-finger double tap reset remains useful even when pinch is off.
 			if eligible then
 				local mid_x = (bx.x1 + bx.x2) / 2
 				local mid_y = (bx.y1 + bx.y2) / 2
 				local release_time = math.max(t1, t2)
-				local prev = self.two_tap
-				if prev and release_time - prev.time <= tap_limit
-					and release_time >= prev.time
+				local prev = round.previous_two_tap
+				if prev and prev.epoch == ctx.epoch and round.start_time <= prev.deadline
 					and point_distance(mid_x, mid_y, prev.x, prev.y) <= TWO_TAP_RADIUS then
 					self.two_tap = nil
 					self.current.zoom, self.current.pan_x, self.current.pan_y = 0, 0, 0
@@ -926,7 +935,7 @@ function Gestures:finish_two_finger(round, now, actions, reason)
 					})
 				else
 					self.two_tap = {
-						x = mid_x, y = mid_y, time = release_time,
+						x = mid_x, y = mid_y, epoch = ctx.epoch, paused = ctx.paused,
 						deadline = release_time + tap_limit,
 					}
 				end
@@ -1655,7 +1664,9 @@ function Gestures:feed_touch(input, now, ctx)
 					two.max_move[remaining] = math.max(two.max_move[remaining] or 0,
 						point_distance(p.x, p.y, last.x, last.y))
 					two.last_points[remaining] = copy_point(p)
-					if two.max_move[remaining] > self.options.deadzone then
+					local origin = two.points[remaining]
+					if two.max_move[remaining] > self.options.deadzone
+						or point_distance(p.x, p.y, origin.x, origin.y) > self.options.deadzone then
 						two.tap_eligible = false
 					end
 				end
@@ -1690,6 +1701,11 @@ function Gestures:feed_touch(input, now, ctx)
 						end
 					else
 						two.remaining_id = id
+						local point, start = cur[id], two.points[id]
+						if point_distance(point.x, point.y, start.x, start.y) > self.options.deadzone then
+							two.tap_eligible = false
+						end
+						two.last_points[id] = copy_point(point)
 					end
 				end
 				two.removed_id = true

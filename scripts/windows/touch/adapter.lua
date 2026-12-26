@@ -878,6 +878,7 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 				self:cancel_auto_hide()
 				self:remove_esc_binding()
 				self:remove_mouse_bindings()
+				if self.hud then self.hud:hide_feedback() end
 				self:update_lock_hud()
 				if not deferred then
 					self.pending_mouse_up = nil
@@ -889,6 +890,7 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 				self:debug("mode touch->mouse reason=%s", tostring(action.reason))
 			end
 		elseif kind == "round_start" then
+			if self.hud and self.hud.frame_observer then self.hud:hide_feedback() end
 			self:cancel_auto_hide()
 			self:install_esc_binding()
 			self:update_lock_hud()
@@ -951,9 +953,19 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 				if action.first then self:write_property("pause", true, false, "frame-step") end
 				local command = action.forward and "frame-step" or "frame-back-step"
 				local _, err = mp.commandv("no-osd", command)
-				-- Native progress follows the decoded frame, including reverse seeks.
-				if not err then mp.commandv("osd-msg", "show-progress") end
+				if not err and self.hud then self.hud:show_frame_step(action.forward) end
 				self:debug("frame gesture %s", command)
+			end
+		elseif kind == "two_tap" then
+			-- Do not undo a pause/resume requested elsewhere during the tap window.
+			if self.mode == "touch" and self.epoch == action.epoch and not self.menu_open
+				and not self.gestures.locked and mp.get_property_native("focused") ~= false
+				and mp.get_property_native("pause") == action.paused then
+				local _, err = mp.commandv("cycle", "pause")
+				if not err and self.hud then
+					self.hud:show_feedback("playback", { text = action.paused and "继续播放" or "已暂停" })
+				end
+				self:debug("two-finger tap -> cycle pause")
 			end
 		elseif kind == "tap_center" then
 			mp.commandv("cycle", "pause")
@@ -1309,7 +1321,7 @@ function Instance:on_layout_or_state_change(reason)
 		local now = mp.get_time()
 		self.gestures:note_layout_change(now)
 		local needs_cancel = self.gestures.round ~= nil
-			or self.gestures.pending_single ~= nil or self.gestures.chain ~= nil
+			or self.gestures.pending_single ~= nil or self.gestures.chain ~= nil or self.gestures.two_tap ~= nil
 		if needs_cancel then
 			self:run_cancel(reason or "layout-change", now)
 		end
@@ -1336,6 +1348,7 @@ function Instance:on_menu_type(name, kind)
 		local open = kind ~= nil and kind ~= ""
 		if open and not self.menu_open then
 			self.menu_open = true
+			if self.hud then self.hud:hide_feedback() end
 			self:cancel_auto_hide()
 			if self.gestures.round or self.gestures.pending_single or self.gestures.chain then
 				local actions = self.gestures:cancel(now, "menu-open")
