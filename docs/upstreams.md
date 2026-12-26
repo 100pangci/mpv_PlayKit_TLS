@@ -229,7 +229,7 @@ application/octet-stream`，公开仓库和私有仓库都能工作。仓库公�
   两个平台都会应用。
 - Windows x64 另在 `build/patch_uosc_touch.py` 中安装原创触控模块到
   `lib/playkit_touch/`，并对 `main.lua`、`lib/cursor.lua`、
-  `elements/Element.lua`、`elements/Elements.lua` 应用带独立版本标记的
+  `elements/Element.lua`、`elements/Elements.lua`、`elements/Timeline.lua` 应用带独立版本标记的
   `playkit-touch v1` 补丁；Linux 产物没有这些文件、标记、监听器或配置，仍只
   应用通用缩放补丁。详见 [windows-touch.md](windows-touch.md)。
 - 构建时只保留当前平台的 `scripts/uosc/bin/ziggy-*`，删除其他平台 helper。

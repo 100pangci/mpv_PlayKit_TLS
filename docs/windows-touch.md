@@ -17,7 +17,7 @@
 | `portable_config/scripts/uosc/lib/playkit_touch/adapter.lua` | mpv 属性与输入选项初始化、uosc 控件命中与分发、布局缩放、显隐计时、模式切换、取消与故障恢复 |
 | `portable_config/scripts/uosc/lib/playkit_touch/hud.lua` | 独立 ASS overlay 时间/进度反馈、音量亮度/缩放提示、锁定按钮与提示、thumbfast 请求节流与清理 |
 | `portable_config/script-opts/playkit_touch.conf` | 默认配置，通过 `mp.options.read_options(options, "playkit_touch")` 读取 |
-| `build/patch_uosc_touch.py` | Windows 专用补丁：安装模块并修改 `main.lua`、`lib/cursor.lua`、`elements/Element.lua`、`elements/Elements.lua` |
+| `build/patch_uosc_touch.py` | Windows 专用补丁：安装模块并修改 `main.lua`、`lib/cursor.lua`、`elements/Element.lua`、`elements/Elements.lua`、`elements/Timeline.lua` |
 
 原有的通用 UI 缩放补丁 `build/patch_uosc.py` 保持不变，两个平台都会应用。
 Windows 触控补丁在它之后执行，版本标记为
@@ -121,14 +121,26 @@ preview=no
 - 左半屏竖滑调 mpv `brightness`（-100–100），右半屏竖滑调 `volume`
   （0–`volume-max`），一屏变化 100；保留 `mute` 静音语义，不改系统音量/背光，
   正常抬起后保留用户调整。
+- **双指单击画面**切换暂停和继续播放。两指在 150 ms 内落下，轻点后全部抬起。
+  等待 `double_tap_ms`（默认 280 ms）以区分双击。双击只复位缩放和平移。
+  等待期间切换文件、打开菜单、失焦、鼠标接管或发起拖动会取消待执行的单击。
 - **双指同向横滑**：向右走下一帧，向左退回上一帧。两指在 150 ms 内落下，两根
   手指都滑过死区后开始。继续滑动可逐帧移动，反向滑可退回，停手或抬起一指即停止
   追加步进。使用 mpv 原生 `frame-step` / `frame-back-step`，每步结束保持暂停。
+  复用单指横滑的触控进度面板，显示上一帧或下一帧、实际解码时间（含毫秒）与进度条。
+  松手后仍可接收最后一帧的时间更新，最后一次步进约 1.2 秒后隐藏面板并停止监听。
   为避免积压命令，间隔至少 75 ms，解码或回退尚未完成时忽略过快的移动。
+- **相机按钮**随触控控件显示在左侧锁的上方。点按截取原画，长按达到 `hold_ms`
+  （默认 450 ms）时截取带当前字幕的画面，松手不会再截。滑出按钮、第二指加入、
+  切换文件或失焦会取消待执行的截图。锁定、菜单打开或小窗上方空间不足时隐藏。
+  保存后由 mpv 显示文件名，默认保存在桌面。提示不会写进图片。
 - **三指或四指同时轻按画面**：三指截原画（`screenshot video`），四指带当前字幕
   （`screenshot subtitles`）。均使用现有截图路径和命名规则，不包含播放器 OSD。
-  在 180 ms 内落指，手指全部抬起时按同时按下的最大指数量截取一张。滑动、重新落指、
+  在 240 ms 内落指，允许 24 像素的轻微抖动，手指全部抬起时按同时按下的最大指数量截取一张。滑动、重新落指、
   五指及以上、锁定、菜单操作、切换文件或失焦都会取消截图。画面中已压制的字幕仍属于视频内容。
+  Windows 11 的[系统多指手势](https://learn.microsoft.com/troubleshoot/windows/win32/finger3or4-touch-interaction-no-longer-works)可能拦截这些触点。
+  可直接用相机按钮。需要把多指手势交给应用时，按 Win+R 运行 `ms-settings:devices-touch`，
+  关闭“三指和四指触控手势”，该设置会影响其他应用。调试日志中的 `touch count` 表示播放器收到的触点数。
 - 双指捏合 `video-zoom = zoom0 + log2(distance / distance0)`；先捏合再共同移动可平移
   `video-pan-x/y`，按实际视频区域、缩放、留黑与宽高比换算并限幅；优先保持
   手指中心内容稳定，只调整 `video-zoom` / `video-pan-x` / `video-pan-y`。
@@ -265,7 +277,7 @@ Linux 组装测试会验证产物中没有 `lib/playkit_touch/`、`playkit_touch
    自动隐藏前），从时间轴任意位置按住拖动再松手；再点一下画面让控件出现，
    直接点暂停/播放、字幕、音轨、播放列表和菜单按钮；打开菜单滚动列表后松手，
    以及点菜单外区域。
-   - 预期：第一下拖时间轴立刻按绝对位置 seek 并显示 uosc 原时间提示，松手恢复
+   - 预期：第一下拖时间轴立刻按绝对位置 seek，滑动超过 5 像素后仍显示时间和可用缩略图，松手恢复
      原暂停状态；按钮/菜单无延迟，不触发背后画面手势；列表滑动结束不误选；
      点菜单外只关闭菜单；触控控件尺寸约为鼠标模式 1.4 倍。
 5. **锁定与鼠标恢复**：点画面左侧中间的锁按钮；轻触画面应只有
@@ -289,10 +301,12 @@ Linux 组装测试会验证产物中没有 `lib/playkit_touch/`、`playkit_touch
 | B4 | 左半屏/右半屏一屏竖滑上下 | 亮度/音量一屏约 100，限幅正确，静音标志不变，松手保留 | 仅对应 `brightness`/`volume` 写入；`mute` 未变 | 待实机验收 |
 | B5 | 长按期间外部脚本/按键改速；横滑期间外部改暂停 | 结束时不被覆盖 | `summary` 中恢复计数与属性写日志无覆盖 | 待实机验收 |
 | C1 | 双指捏合、共同移动，再抬一指移动后全抬 | 缩放/平移按比例且限幅，剩余一指不横滑/不点击 | 只有 `video-zoom`/`video-pan-x`/`video-pan-y` 写入；无 seek/cycle | 待实机验收 |
+| C1a | 播放及暂停时分别双指单击，随后尝试双击 | 单击各切换一次播放状态，双击只复位画面 | 单击各一条 `two-finger tap -> cycle pause`，双击无播放切换 | 待实机验收 |
 | C2 | 双指两轮短点（可先后落指/抬指） | 重置缩放/平移，不改旋转/字幕/滤镜/panscan | 三次属性写 0；无其它属性写入 | 待实机验收 |
 | C3 | 长按/横滑/双指时加第二/第三指；控件按住时加第二指 | 第二指按规则取消/进双指/恢复倍速；拖动中加第三指取消本轮；控件保持捕获 | `gesture canceled reason=second-finger/three-fingers`；`control cancel` 不伪造点击 | 待实机验收 |
-| C4 | 播放或暂停时双指同向右滑再左滑，松开一指 | 每步走一帧，停止后保持暂停，无画面缩放 | `frame gesture frame-step` 或 `frame-back-step` | 待实机验收 |
+| C4 | 播放或暂停时双指同向右滑再左滑，松开一指 | 每步走一帧，触控面板显示方向、毫秒时间及进度条，停止后保持暂停，无画面缩放 | `frame gesture frame-step` 或 `frame-back-step` | 待实机验收 |
 | C5 | 有字幕和 OSD 时先三指轻按，再四指分批落下后抬手 | 各一张，仅第二张含字幕，两张均无 OSD | `screenshot mode=video` 和 `screenshot mode=subtitles` | 待实机验收 |
+| C6 | 点按、长按相机，滑出按钮，再锁定 | 分别截一张原画和带字幕图，滑出不截，锁定后隐藏 | 对应两次 `screenshot mode`，无额外播放操作 | 待实机验收 |
 | D1 | 可见按钮与隐藏同位置分别轻触/横滑 | 可见按钮只点一次；隐藏时只触发画面手势 | `capture down surface=control` vs 无捕获；`seek commit` 或按钮日志二选一 | 待实机验收 |
 | D2 | 时间轴第一笔直接拖；按住后滑离按钮；滑块拖出矩形；取消 | 时间轴首拖有效并恢复暂停；滑离按钮不点击；滑块持续捕获；取消清理 pressed/once | `capture down` surface；`control cancel` 后无残留 | 待实机验收 |
 | D3 | 打开播放列表/字幕/音轨/多级菜单，滚动长列表、松手、点外部、退出全屏 | 点按项一次；滚动不误选；外部只关菜单；控件不穿透；退出全屏有效 | `menu opened/closed`；无视频 `seek commit`；菜单项动作一次 | 待实机验收 |

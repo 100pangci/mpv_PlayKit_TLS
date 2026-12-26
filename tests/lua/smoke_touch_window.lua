@@ -51,21 +51,31 @@ local function check_gesture_commands()
 	local start = mp.get_property_number("time-pos")
 	if not start then fail("missing frame timestamp"); finish(1); return end
 	if not mp.get_property_native("sid") then fail("test subtitle track is missing") end
+	local hud_path = mp.command_native({ "expand-path", "~~/scripts/uosc/lib/playkit_touch/hud.lua" })
+	local hud = dofile(hud_path).new(mp)
 	local function capture(label)
 		mp.osd_message(label, 1)
-		mp.commandv("no-osd", "screenshot", "video")
-		mp.commandv("no-osd", "screenshot", "subtitles")
+		mp.commandv("osd-msg", "screenshot", "video")
+		mp.commandv("osd-msg", "screenshot", "subtitles")
 	end
 	capture("OSD A")
 	mp.add_timeout(0.25, function()
 		capture("DIFFERENT OSD")
 		local function check_step(command, expected, next_step)
 			mp.commandv("no-osd", command)
+			hud:show_frame_step(command == "frame-step")
 			local deadline = mp.get_time() + 3
 			local function poll()
 				local pos = mp.get_property_number("time-pos", -1)
 				if mp.get_property_native("pause") and not mp.get_property_native("seeking")
 					and math.abs(pos - expected) < 0.012 then
+					local stamp = string.format("%02d.%03d", math.floor(pos), math.floor(pos * 1000 + 0.5) % 1000)
+					local data = hud.overlay.data or ""
+					if not data:find(stamp, 1, true) and mp.get_time() < deadline then
+						mp.add_timeout(0.05, poll)
+						return
+					end
+					if not data:find(stamp, 1, true) then fail("touch HUD missing decoded time " .. stamp) end
 					msg.info(string.format("%s paused at %.4f", command, pos))
 					next_step()
 				elseif mp.get_time() > deadline then
@@ -78,7 +88,7 @@ local function check_gesture_commands()
 			mp.add_timeout(0.1, poll)
 		end
 		check_step("frame-step", start + 1 / 30, function()
-			check_step("frame-back-step", start, function() finish(0) end)
+			check_step("frame-back-step", start, function() hud:destroy(); finish(0) end)
 		end)
 	end)
 end

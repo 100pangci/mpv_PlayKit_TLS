@@ -190,7 +190,7 @@ Windows 另见 `build/patch_uosc_touch.py`：在原缩放补丁之后应用 Wind
 补丁，保存 `state.base_scale` 并乘上运行时 `playkit_touch_runtime.layout_scale`，
 向 `scripts/uosc/lib/playkit_touch/` 安装原创 `gestures.lua`、`adapter.lua`、
 `hud.lua`，并修补 `lib/cursor.lua`、`elements/Element.lua`、
-`elements/Elements.lua` 以共享触摸事件、显隐与鼠标恢复。Linux 产物不包含这些
+`elements/Elements.lua`、`elements/Timeline.lua` 以共享触摸事件、显隐与鼠标恢复。Linux 产物不包含这些
 模块、标记、监听代码或 `playkit_touch.conf`；`build.verify` 会检查平台隔离。详见
 [docs/windows-touch.md](windows-touch.md)。
 

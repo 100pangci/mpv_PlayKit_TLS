@@ -273,7 +273,9 @@ function Instance:update_lock_hud()
 	local locked = self.gestures.locked == true
 	local visible = self.ready and self.mode == "touch" and self.touch_show == true
 		and not self.menu_open and not locked
-	self.hud:set_lock(locked, visible)
+	local state = rawget(_G, "state") or {}
+	local camera = state.is_video and not state.is_image and not state.is_audio and not state.is_idle
+	self.hud:set_lock(locked, visible, camera)
 end
 
 function Instance:clear_hover()
@@ -510,6 +512,10 @@ function Instance:hit_test(x, y)
 	end
 	if self.hud and self.hud:in_lock_button(x, y) then
 		return { kind = "control", touch_button = "lock" }
+	end
+	local camera = self.hud and self.hud:camera_rect()
+	if contains_point(camera, x, y) then
+		return { kind = "control", touch_button = "camera", rect = camera }
 	end
 	local point_collides = rawget(_G, "point_collides_with")
 	if type(point_collides) ~= "function" then return nil end
@@ -872,6 +878,7 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 				self:cancel_auto_hide()
 				self:remove_esc_binding()
 				self:remove_mouse_bindings()
+				if self.hud then self.hud:hide_feedback() end
 				self:update_lock_hud()
 				if not deferred then
 					self.pending_mouse_up = nil
@@ -883,6 +890,7 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 				self:debug("mode touch->mouse reason=%s", tostring(action.reason))
 			end
 		elseif kind == "round_start" then
+			if self.hud and self.hud.frame_observer then self.hud:hide_feedback() end
 			self:cancel_auto_hide()
 			self:install_esc_binding()
 			self:update_lock_hud()
@@ -935,7 +943,7 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 			end
 		elseif kind == "screenshot" then
 			-- Never capture the window/OSD or toggle subtitle visibility.
-			mp.commandv("screenshot", action.mode)
+			mp.commandv("osd-msg", "screenshot", action.mode)
 			self:debug("screenshot mode=%s", action.mode)
 		elseif kind == "frame_step" then
 			-- Native forward stepping briefly resumes decoding and auto-pauses.
@@ -944,8 +952,20 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 				and (action.first or mp.get_property_native("pause")) then
 				if action.first then self:write_property("pause", true, false, "frame-step") end
 				local command = action.forward and "frame-step" or "frame-back-step"
-				mp.commandv("no-osd", command)
+				local _, err = mp.commandv("no-osd", command)
+				if not err and self.hud then self.hud:show_frame_step(action.forward) end
 				self:debug("frame gesture %s", command)
+			end
+		elseif kind == "two_tap" then
+			-- Do not undo a pause/resume requested elsewhere during the tap window.
+			if self.mode == "touch" and self.epoch == action.epoch and not self.menu_open
+				and not self.gestures.locked and mp.get_property_native("focused") ~= false
+				and mp.get_property_native("pause") == action.paused then
+				local _, err = mp.commandv("cycle", "pause")
+				if not err and self.hud then
+					self.hud:show_feedback("playback", { text = action.paused and "继续播放" or "已暂停" })
+				end
+				self:debug("two-finger tap -> cycle pause")
 			end
 		elseif kind == "tap_center" then
 			mp.commandv("cycle", "pause")
@@ -1059,7 +1079,12 @@ function Instance:on_touch_pos(touches)
 			return
 		end
 		local ctx = self:capture_context(now)
+		local before = self.gestures:touch_count()
 		local actions = self.gestures:feed_touch(touches, now, ctx)
+		if debug_enabled(self) and before ~= self.gestures:touch_count() then
+			self:debug("touch count=%d phase=%s", self.gestures:touch_count(),
+				self.gestures.round and self.gestures.round.phase or "idle")
+		end
 		self:process_actions(actions, now)
 		self:schedule_gesture_timer(mp.get_time())
 	end)
@@ -1296,7 +1321,7 @@ function Instance:on_layout_or_state_change(reason)
 		local now = mp.get_time()
 		self.gestures:note_layout_change(now)
 		local needs_cancel = self.gestures.round ~= nil
-			or self.gestures.pending_single ~= nil or self.gestures.chain ~= nil
+			or self.gestures.pending_single ~= nil or self.gestures.chain ~= nil or self.gestures.two_tap ~= nil
 		if needs_cancel then
 			self:run_cancel(reason or "layout-change", now)
 		end
@@ -1323,6 +1348,7 @@ function Instance:on_menu_type(name, kind)
 		local open = kind ~= nil and kind ~= ""
 		if open and not self.menu_open then
 			self.menu_open = true
+			if self.hud then self.hud:hide_feedback() end
 			self:cancel_auto_hide()
 			if self.gestures.round or self.gestures.pending_single or self.gestures.chain then
 				local actions = self.gestures:cancel(now, "menu-open")
@@ -1482,6 +1508,10 @@ function Instance:register_hooks()
 		before_mouse_event = function(event, shortcut) return self:before_mouse_event(event, shortcut) end,
 		after_mouse_event = function(event, shortcut) return self:after_mouse_event(event, shortcut) end,
 		is_touch_mode = function() return self:is_autohide_suppressed() end,
+		timeline_preview = function()
+			if not self.ready or self.gestures.mode ~= "touch" then return nil end
+			return self.opts.preview ~= false and self.captured_surface == "control"
+		end,
 		ignore_proximity = function(element) return self:ignore_proximity(element) end,
 		element_visibility = function(element) return self:element_visibility(element) end,
 	}

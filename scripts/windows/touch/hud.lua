@@ -138,6 +138,7 @@ function Hud.new(mp, options, deps)
 end
 
 function Hud:destroy()
+	self:stop_frame_tracking()
 	self.generation = self.generation + 1
 	if self.overlay_timer then
 		self.overlay_timer:kill()
@@ -191,6 +192,15 @@ function Hud:lock_rect()
 	return { ax = ax, ay = ay, bx = ax + size, by = ay + size, size = size }
 end
 
+function Hud:camera_rect()
+	if not self.lock.camera_visible or self.lock.locked then return nil end
+	local lock = self:lock_rect()
+	local bottom = lock.ay - floor(lock.size * 0.15)
+	-- Keep clear of the title bar in small picture-in-picture windows.
+	if bottom - lock.size < 48 then return nil end
+	return { ax = lock.ax, bx = lock.bx, ay = bottom - lock.size, by = bottom, size = lock.size }
+end
+
 function Hud:in_lock_button(x, y)
 	if not self.lock.button_visible or self.lock.locked then return false end
 	local rect = self:lock_rect()
@@ -216,20 +226,22 @@ function Hud:draw_panel(parts, width, height, small)
 	return px, py, pw, ph
 end
 
-function Hud:draw_lock(parts, width, height)
-	local show = self.lock.locked or self.lock.button_visible
-	if not show then return end
-	local rect = self:lock_rect()
-	local locked = self.lock.locked
+local function draw_button(parts, rect, icon, locked)
 	local accent = locked and "6861FF" or "682167"
 	parts[#parts + 1] = rect_event(rect.ax, rect.ay, rect.bx, rect.by, "000000", "50")
 	parts[#parts + 1] = rect_event(rect.ax + 2, rect.ay + 2, rect.bx - 2, rect.by - 2, accent, locked and "20" or "60")
 	local cx = (rect.ax + rect.bx) / 2
 	local cy = (rect.ay + rect.by) / 2
-	local icon_size = math.floor(rect.size * 0.6)
-	parts[#parts + 1] = text_event(cx, cy, 5, icon_size, locked and "lock" or "lock_open", {
+	parts[#parts + 1] = text_event(cx, cy, 5, floor(rect.size * 0.6), icon, {
 		font = "MaterialIconsRound-Regular", color = "FFFFFF", outline = 1.5,
 	})
+end
+
+function Hud:draw_lock(parts, width, height)
+	if not self.lock.locked and not self.lock.button_visible then return end
+	local camera = self:camera_rect()
+	if camera then draw_button(parts, camera, "photo_camera", false) end
+	draw_button(parts, self:lock_rect(), self.lock.locked and "lock" or "lock_open", self.lock.locked)
 end
 
 function Hud:preview_text(data)
@@ -243,13 +255,25 @@ function Hud:preview_text(data)
 		.. format_clock(data.duration, true) .. "   " .. format_delta(data.delta)
 end
 
-function Hud:draw_preview(parts, width, height)
-	local data = self.preview
+function Hud:draw_preview(parts, width, height, data)
+	data = data or self.preview
 	if not data then return end
 	local px, py, pw, ph = self:draw_panel(parts, width, height, false)
 	local text_size = math.max(22, math.min(42, math.floor(height * 0.052)))
 	local line_y = py + math.floor(ph * 0.34)
-	parts[#parts + 1] = text_event(width / 2, line_y, 5, text_size, self:preview_text(data), {
+	local text
+	if data.kind == "frame_step" then
+		local ms = finite(data.target) and floor(math.max(0, data.target) * 1000 + 0.5)
+		local clock = ms and (format_clock(ms / 1000, true) .. string.format(".%03d", ms % 1000)) or "--:--:--.---"
+		text = (data.forward and "下一帧  " or "上一帧  ") .. clock
+		if finite(data.duration) and data.duration > 0 and pw >= 420 then
+			text = text .. " / " .. format_clock(data.duration, true)
+		end
+		text_size = math.min(text_size, floor((pw - 24) / (pw >= 420 and 17 or 11)))
+	else
+		text = self:preview_text(data)
+	end
+	parts[#parts + 1] = text_event(width / 2, line_y, 5, text_size, text, {
 		color = "FFFFFF", outline = 3,
 	})
 	local bar_ax = px + 24
@@ -330,6 +354,8 @@ function Hud:build_overlay()
 	local parts = {}
 	if self.preview_active and self.options.preview ~= false then
 		self:draw_preview(parts, width, height)
+	elseif self.feedback and self.feedback.kind == "frame_step" then
+		self:draw_preview(parts, width, height, self.feedback)
 	elseif self.feedback then
 		local text = self:feedback_text(self.feedback)
 		if text then self:draw_feedback(parts, width, height) end
@@ -538,7 +564,8 @@ function Hud:hide_preview(reason)
 	self:sync_overlay(true)
 end
 
-function Hud:set_lock(locked, button_visible)
+function Hud:set_lock(locked, button_visible, camera_visible)
+	self.lock.camera_visible = button_visible and camera_visible
 	self.lock.locked = locked == true
 	self.lock.button_visible = button_visible == true
 	if self.lock.locked then self.lock_hint = false end
@@ -546,6 +573,7 @@ function Hud:set_lock(locked, button_visible)
 end
 
 function Hud:show_lock_hint(now)
+	self:stop_frame_tracking()
 	self.feedback = {
 		kind = "lock_hint", text = "触控已锁定 · 长按解锁",
 		expires = (tonumber(now) or self.mp.get_time()) + LOCK_HINT_DURATION,
@@ -567,11 +595,41 @@ function Hud:schedule_feedback_expiry(duration)
 		if token ~= self.feedback_token then return end
 		self.feedback_timer = nil
 		local ok, err = pcall(function()
-			self.feedback = nil
-			self:request_overlay_update(true)
+			self:hide_feedback()
 		end)
 		if not ok then self:report_error(err) end
 	end)
+end
+
+-- A native step can finish after the fingers lift. Follow mpv's actual
+-- decoded timestamp while the touch panel is visible, including VFR clips.
+function Hud:stop_frame_tracking()
+	if self.frame_observer then
+		self.mp.unobserve_property(self.frame_observer)
+		self.frame_observer = nil
+	end
+end
+
+function Hud:show_frame_step(forward)
+	self.feedback = {
+		kind = "frame_step", forward = forward,
+		target = self.mp.get_property_number("time-pos"),
+		duration = self.mp.get_property_number("duration"),
+	}
+	if not self.frame_observer then
+		local function on_time(_, value)
+			if self.frame_observer ~= on_time or not finite(value) then return end
+			local fb = self.feedback
+			if fb and fb.kind == "frame_step" and fb.target ~= value then
+				fb.target = value
+				self:request_overlay_update(false)
+			end
+		end
+		self.frame_observer = on_time
+		self.mp.observe_property("time-pos", "number", on_time)
+	end
+	self:schedule_feedback_expiry(FEEDBACK_DURATION)
+	self:request_overlay_update(true)
 end
 
 function Hud:show_feedback(kind, payload)
@@ -590,6 +648,7 @@ function Hud:show_feedback(kind, payload)
 	if kind == "speed" and payload.applied == false then
 		return
 	end
+	self:stop_frame_tracking()
 	local fb = {
 		kind = kind,
 		value = payload.value,
@@ -622,6 +681,7 @@ function Hud:show_lock_prompt()
 end
 
 function Hud:hide_feedback()
+	self:stop_frame_tracking()
 	if self.feedback_timer then
 		self.feedback_timer:kill()
 		self.feedback_timer = nil
@@ -632,6 +692,7 @@ function Hud:hide_feedback()
 end
 
 function Hud:clear_all()
+	self:stop_frame_tracking()
 	self.generation = self.generation + 1
 	self.preview_active = false
 	self.preview = nil

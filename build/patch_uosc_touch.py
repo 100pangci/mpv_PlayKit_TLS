@@ -7,7 +7,8 @@ to apply to both platforms.  This module adds the Windows-only second stage:
   portable_config/scripts/uosc/lib/playkit_touch/;
 * patches main.lua (base scale + touch layout multiplier + adapter loader),
   lib/cursor.lua (touch/mouse hooks), elements/Element.lua (touch visibility)
-  and elements/Elements.lua (touch proximity policy).
+  elements/Elements.lua (touch proximity policy) and elements/Timeline.lua
+  (thumbnail previews while dragging with a finger).
 
 Every modified uosc file receives a distinct versioned marker.  All anchors
 and the existing patched state are checked before any file is written; partial
@@ -39,7 +40,8 @@ UOSC_MAIN = "portable_config/scripts/uosc/main.lua"
 UOSC_CURSOR = "portable_config/scripts/uosc/lib/cursor.lua"
 UOSC_ELEMENT = "portable_config/scripts/uosc/elements/Element.lua"
 UOSC_ELEMENTS = "portable_config/scripts/uosc/elements/Elements.lua"
-UOSC_TOUCH_PATCHED_FILES = (UOSC_MAIN, UOSC_CURSOR, UOSC_ELEMENT, UOSC_ELEMENTS)
+UOSC_TIMELINE = "portable_config/scripts/uosc/elements/Timeline.lua"
+UOSC_TOUCH_PATCHED_FILES = (UOSC_MAIN, UOSC_CURSOR, UOSC_ELEMENT, UOSC_ELEMENTS, UOSC_TIMELINE)
 
 # ---------------------------------------------------------------------------
 # main.lua
@@ -299,6 +301,22 @@ ELEMENTS_PROXIMITY_REPLACEMENT = (
     "\t\t\tend"
 )
 
+# Keep upstream cursor geometry, timestamp/rebase handling, thumbnail ownership
+# and clearing. Only the distance gate during a touch drag differs.
+TIMELINE_THUMB_ANCHOR = (
+    "\t\t-- Thumbnail\n"
+    "\t\tif not thumbnail.disabled\n"
+    "\t\t\tand (not self.pressed or self.pressed.distance < 5)"
+)
+TIMELINE_THUMB_REPLACEMENT = (
+    f"\t\t-- {TOUCH_TAG}: keep thumbnail visible during touch scrubbing.\n"
+    "\t\tlocal hooks = rawget(_G, 'playkit_touch_hooks')\n"
+    "\t\tlocal preview\n"
+    "\t\tif self.pressed and hooks and hooks.timeline_preview then preview = hooks.timeline_preview() end\n"
+    "\t\tif preview == nil then preview = not self.pressed or self.pressed.distance < 5 end\n"
+    "\t\tif not thumbnail.disabled and preview"
+)
+
 PATCH_SITES = {
     UOSC_MAIN: [
         ("base-scale-and-touch-multiplier", SCALE_PATCH, MAIN_SCALE_REPLACEMENT),
@@ -315,6 +333,9 @@ PATCH_SITES = {
     ],
     UOSC_ELEMENT: [
         ("element-visibility", ELEMENT_VISIBILITY_ANCHOR, ELEMENT_VISIBILITY_REPLACEMENT),
+    ],
+    UOSC_TIMELINE: [
+        ("timeline-touch-thumbnail", TIMELINE_THUMB_ANCHOR, TIMELINE_THUMB_REPLACEMENT),
     ],
     UOSC_ELEMENTS: [
         ("elements-proximity", ELEMENTS_PROXIMITY_ANCHOR, ELEMENTS_PROXIMITY_REPLACEMENT),
