@@ -189,6 +189,8 @@ run_test("sample trace A: hidden controls, first swipe previews and commits once
 	ok(thumb ~= nil, "thumbfast preview requested")
 	if thumb then
 		near(tonumber(thumb.args[4]), 645, "thumbfast target time", 0.01)
+		eq(tonumber(thumb.args[5]), 527, "thumbfast preview x")
+		eq(tonumber(thumb.args[6]), 133, "thumbfast preview y")
 	end
 	eq(last_prop(w, "pause"), true, "playing video temporarily paused after horizontal lock")
 	w:touch(115, {})
@@ -1767,6 +1769,7 @@ end)
 
 run_test("K2: partial seekable ranges clamp the target to the usable range", function()
 	local w = boot_ready()
+	w.props["partially-seekable"] = true
 	w.props["demuxer-cache-state"] = { ["seekable-ranges"] = { { start = 100, ["end"] = 500 } } }
 	w.props["time-pos"] = 200
 	w.props.duration = 1800
@@ -1777,6 +1780,7 @@ run_test("K2: partial seekable ranges clamp the target to the usable range", fun
 	shutdown(w)
 
 	local w2 = boot_ready()
+	w2.props["partially-seekable"] = true
 	w2.props["demuxer-cache-state"] = { ["seekable-ranges"] = { { start = 100, ["end"] = 500 } } }
 	w2.props["time-pos"] = 450
 	w2.props.duration = 1800
@@ -1785,6 +1789,115 @@ run_test("K2: partial seekable ranges clamp the target to the usable range", fun
 	w2:touch(90, {})
 	near(tonumber(w2.seek_commands[1].target), 500, "right target clamped to seekable end", 0.01)
 	shutdown(w2)
+end)
+
+run_test("K2a: fully seekable video ignores cache limits in either direction", function()
+	for _, case in ipairs({ { 662, 645 }, { 138, 555 } }) do
+		local w = boot_ready()
+		w.props["partially-seekable"] = false
+		w.props["demuxer-cache-state"] = { ["seekable-ranges"] = { { start = 590, ["end"] = 615 } } }
+		w:touch(10, { { id = 1, x = 400, y = 300 } })
+		w:touch(60, { { id = 1, x = case[1], y = 300 } })
+		w:touch(90, {})
+		eq(#w.seek_commands, 1, "one seek on lift")
+		near(w.seek_commands[1].target, case[2], "full duration used despite narrow cache")
+		shutdown(w)
+	end
+end)
+
+run_test("K2b: cached seeks use only the contiguous range around the playhead", function()
+	local w = boot_ready()
+	w.props["partially-seekable"] = true
+	w.props["demuxer-cache-state"] = { ["seekable-ranges"] = {
+		{ start = 690, ["end"] = 730 }, { start = 609, ["end"] = 615 },
+		{ start = 550, ["end"] = 570 }, { start = 590, ["end"] = 610 },
+		{ start = 615, ["end"] = 620 }, { start = 700, ["end"] = 100 },
+	} }
+	w:touch(10, { { id = 1, x = 400, y = 300 } })
+	w:touch(60, { { id = 1, x = 662, y = 300 } })
+	w:touch(90, {})
+	near(w.seek_commands[1].target, 620, "merge overlaps and touching ranges, stop before gap")
+	w:touch(200, { { id = 2, x = 400, y = 300 } })
+	w:touch(260, { { id = 2, x = 138, y = 300 } })
+	w:touch(290, {})
+	near(w.seek_commands[2].target, 590, "do not jump across earlier gap")
+	shutdown(w)
+end)
+
+run_test("K2c: missing or unrelated cache ranges never move the playhead", function()
+	for _, ranges in ipairs({ {}, { { start = 700, ["end"] = 730 } }, { { start = 599 } } }) do
+		local w = boot_ready()
+		w.props["partially-seekable"] = true
+		w.props["demuxer-cache-state"] = { ["seekable-ranges"] = ranges }
+		w:touch(10, { { id = 1, x = 400, y = 300 } })
+		w:touch(60, { { id = 1, x = 662, y = 300 } })
+		w:touch(80, { { id = 1, x = 400, y = 300 } })
+		w:touch(90, {})
+		eq(#w.seek_commands, 0, "no jump on return to origin")
+		eq(count_prop(w, "pause"), 0, "no temporary pause without a usable range")
+		shutdown(w)
+	end
+end)
+
+run_test("K2d: a stale preview is canceled at lift and temporary pause restored", function()
+	for _, partial in ipairs({ false, true }) do
+		local w = boot_ready()
+		w.props["partially-seekable"] = partial
+		w.props["demuxer-cache-state"] = { ["seekable-ranges"] = { { start = 590, ["end"] = 680 } } }
+		w:touch(10, { { id = 1, x = 400, y = 300 } })
+		w:touch(60, { { id = 1, x = 662, y = 300 } })
+		eq(w.props.pause, true, "preview owns pause")
+		if partial then
+			w.props["demuxer-cache-state"] = { ["seekable-ranges"] = { { start = 590, ["end"] = 615 } } }
+		else
+			w.props.seekable = false
+		end
+		w:touch(90, {})
+		eq(#w.seek_commands, 0, "discard preview when target becomes unavailable")
+		eq(w.props.pause, false, "restore playback after cancellation")
+		shutdown(w)
+	end
+end)
+
+run_test("K2e: side taps reject invalid media without false seek feedback", function()
+	for _, kind in ipairs({ "live", "unknown", "image", "idle", "audio", "lost-on-lift" }) do
+		local w = boot_ready()
+		if kind == "live" then w.props.seekable = false
+		elseif kind == "unknown" then w.props.duration = 0
+		elseif kind ~= "lost-on-lift" then w.state["is_" .. kind] = true end
+		for _, x in ipairs({ 175, 825 }) do
+			local start = x == 175 and 10 or 710
+			if kind == "lost-on-lift" then w.props.seekable = true end
+			tap(w, start, x, 300)
+			w:touch(start + 100, { { id = 2, x = x, y = 300 } })
+			if kind == "lost-on-lift" then w.props.seekable = false end
+			w:touch(start + 140, {})
+			eq(#w.seek_commands, 0, kind .. " side taps never seek")
+			local overlay = latest_overlay(w)
+			ok(not overlay or (not overlay.data:find("快进") and not overlay.data:find("快退")), kind .. " has no seek total")
+		end
+		eq(#w.cycles, 0, "side taps never toggle pause")
+		shutdown(w)
+	end
+end)
+
+run_test("K2f: partial double tap stops at a gap", function()
+	local w = boot_ready()
+	w.props["partially-seekable"] = true
+	w.props["demuxer-cache-state"] = { ["seekable-ranges"] = {
+		{ start = 590, ["end"] = 604 }, { start = 608, ["end"] = 640 },
+	} }
+	tap(w, 10, 825, 300)
+	tap(w, 110, 825, 300)
+	eq(#w.seek_commands, 1, "one cached seek")
+	eq(w.seek_commands[1].flags, "absolute+exact", "use checked target")
+	near(w.seek_commands[1].target, 604, "stop before gap")
+	local overlay = latest_overlay(w)
+	contains_text(overlay and overlay.data, "快进 +4s", "show the clamped increment")
+	w.props["time-pos"] = 604
+	tap(w, 210, 825, 300)
+	eq(#w.seek_commands, 1, "no further forward seek at upper boundary")
+	shutdown(w)
 end)
 
 run_test("K3: audio/image/idle media keep gestures safe and valid ones working", function()

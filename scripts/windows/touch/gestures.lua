@@ -503,6 +503,7 @@ function Gestures:start_round(cur, added_ids, ctx, now, actions)
 		round.press.pair = {
 			zone = zone,
 			prior_taps = chain.taps,
+			prior_total = chain.total,
 		}
 		-- The previous pending single tap is superseded by this second press.
 		if self.pending_single then
@@ -965,22 +966,20 @@ end
 
 function Gestures:seek_bounds(ctx)
 	local duration = tonumber(ctx.duration)
-	if not duration or duration <= 0 then return nil end
+	if not finite(duration) or duration <= 0 then return nil end
+	if ctx.partial and not (finite(ctx.seek_low) and finite(ctx.seek_high)) then return nil end
 	local low = 0
 	local high = math.max(0, duration - 0.001)
 	if finite(ctx.seek_low) and ctx.seek_low > low then low = ctx.seek_low end
 	if finite(ctx.seek_high) and ctx.seek_high < high then high = ctx.seek_high end
-	if high < low then return nil end
+	if high <= low then return nil end
 	return low, high, duration
 end
 
 function Gestures:seek_valid(ctx)
-	if ctx.is_idle or ctx.is_image or ctx.is_audio or not ctx.is_video then
-		return false, "not-video"
-	end
-	if ctx.seekable == false then
-		return false, "not-seekable"
-	end
+	if not video_ready(ctx) then return false, "not-video" end
+	if not ctx.seekable then return false, "not-seekable" end
+	if not finite(ctx.time) then return false, "no-time" end
 	local low, high, duration = self:seek_bounds(ctx)
 	if not low then return false, "unknown-duration" end
 	return true, nil, low, high, duration
@@ -990,8 +989,7 @@ function Gestures:lock_horizontal(round, point, now, actions)
 	local ctx = round.ctx
 	local valid, reason, low, high, duration = self:seek_valid(ctx)
 	local W = tonumber(ctx.osd_width) or 1
-	local t0 = tonumber(ctx.time)
-	if t0 == nil or t0 ~= t0 then valid, reason = false, "no-time" end
+	local t0 = ctx.time
 	local span = 0
 	if valid then
 		local D = duration
@@ -1144,9 +1142,8 @@ function Gestures:finish_vertical(round, actions)
 	end
 end
 
-function Gestures:complete_short_tap(round, now, actions)
+function Gestures:complete_short_tap(round, now, actions, ctx)
 	local press = round.press
-	local ctx = round.ctx
 	local zone = press.zone
 	local x, y = press.x, press.y
 	local pair = press.pair
@@ -1165,18 +1162,33 @@ function Gestures:complete_short_tap(round, now, actions)
 			}
 			return
 		end
+		local valid, _, low, high = self:seek_valid(ctx)
+		if not valid or not self:seek_valid(round.ctx) or round.ctx.epoch ~= ctx.epoch then
+			self:clear_pending_taps()
+			return
+		end
 		local sign = zone == "left" and -1 or 1
 		local seconds = sign * self.options.double_tap_seek
-		local total = sign * (taps - 1) * self.options.double_tap_seek
+		local target
+		if ctx.partial then
+			-- Relative seeks can drift into a gap as playback continues.
+			target = clamp(low, ctx.time + seconds, high)
+			seconds = target - ctx.time
+			if sign * seconds < EPS then
+				self:clear_pending_taps()
+				return
+			end
+		end
+		local total = (pair.prior_total or 0) + seconds
 		self:action(actions, {
-			type = "tap_seek", seconds = seconds, total = total,
+			type = "tap_seek", seconds = seconds, total = total, target = target,
 			x = x, y = y, zone = zone, taps = taps,
 		})
 		self:action(actions, {
 			type = "feedback", kind = "seek_total", value = total, zone = zone,
 		})
 		self.chain = {
-			zone = zone, taps = taps, last_x = x, last_y = y,
+			zone = zone, taps = taps, total = total, last_x = x, last_y = y,
 			deadline = now + self:option_seconds(self.options.double_tap_ms),
 		}
 		return
@@ -1192,7 +1204,7 @@ function Gestures:complete_short_tap(round, now, actions)
 	}
 end
 
-function Gestures:handle_single_lift(round, now, actions)
+function Gestures:handle_single_lift(round, now, actions, ctx)
 	local press = round.press
 	if not press then return end
 	round.last_x, round.last_y = press.x, press.y
@@ -1218,7 +1230,7 @@ function Gestures:handle_single_lift(round, now, actions)
 		return
 	end
 	if round.phase ~= "press" and round.phase ~= "undecided" then return end
-	self:complete_short_tap(round, now, actions)
+	self:complete_short_tap(round, now, actions, ctx)
 end
 
 function Gestures:fire_unlock(round, now, actions)
@@ -1539,7 +1551,7 @@ function Gestures:feed_touch(input, now, ctx)
 	elseif round.phase == "press" or round.phase == "undecided" or round.phase == "long_press" then
 		local id = round.primary
 		if not cur[id] then
-			self:handle_single_lift(round, now, actions)
+			self:handle_single_lift(round, now, actions, ctx)
 			if count == 0 then
 				self:end_round(now, actions, "single-lift")
 			else
@@ -1555,7 +1567,13 @@ function Gestures:feed_touch(input, now, ctx)
 	elseif round.phase == "horizontal" then
 		local id = round.primary
 		if not cur[id] then
-			self:finish_horizontal(round, now, actions, "lift")
+			-- Keep the preview anchored to the original press, but recheck
+			-- availability at lift in case the cache window has moved.
+			local valid, _, low, high = self:seek_valid(ctx)
+			local h = round.horizontal
+			local commit = h.valid and valid and round.ctx.epoch == ctx.epoch
+				and h.target >= low and h.target <= high
+			self:finish_horizontal(round, now, actions, commit and "lift" or "unavailable", commit)
 			if count == 0 then
 				self:end_round(now, actions, "horizontal-lift")
 			else
