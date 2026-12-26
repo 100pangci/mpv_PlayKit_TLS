@@ -14,7 +14,8 @@ local EPS = 0.01
 local TAP_RADIUS = 40
 local TWO_TAP_RADIUS = 40
 local TWO_ARRIVAL_MS = 150
-local SHOT_ARRIVAL = 0.18
+local SHOT_ARRIVAL = 0.24
+local SHOT_DRIFT = 24
 local FRAME_INTERVAL = 0.075
 
 local function clamp(minimum, value, maximum)
@@ -310,6 +311,9 @@ function Gestures:run_timers(now, actions)
 			self:fire_hold(round, now, actions)
 		elseif round.phase == "locked" and timer.kind == "unlock" then
 			self:fire_unlock(round, now, actions)
+		elseif round.phase == "camera" and timer.kind == "camera" then
+			round.phase = "wait_all"
+			self:action(actions, { type = "screenshot", mode = "subtitles" })
 		elseif round.phase == "two_pending" then
 			local two = round.two
 			if two and timer.kind == "two_tap" then
@@ -385,7 +389,7 @@ function Gestures:update_shot(round, cur, count, now, actions)
 				return
 			end
 			shot.origins[id] = point
-		elseif point_distance(point.x, point.y, origin.x, origin.y) > self.options.deadzone then
+		elseif point_distance(point.x, point.y, origin.x, origin.y) > SHOT_DRIFT then
 			round.phase = "blocked"
 			return
 		end
@@ -421,6 +425,19 @@ function Gestures:start_round(cur, added_ids, ctx, now, actions)
 	end
 	if round.capture then
 		ctx.hit = round.capture
+	end
+
+	if ctx.hit and ctx.hit.touch_button == "camera" then
+		self:clear_pending_taps()
+		self.touches = cur
+		if self.locked or #ids ~= 1 or not video_ready(ctx) then
+			round.phase = "blocked"
+			return
+		end
+		round.phase, round.primary = "camera", ids[1]
+		round.last_x, round.last_y = cur[ids[1]].x, cur[ids[1]].y
+		round.timer = self:new_timer("camera", now + self:option_seconds(self.options.hold_ms))
+		return
 	end
 
 	if ctx.hit and (ctx.hit.kind == "control" or ctx.hit.kind == "menu") then
@@ -666,6 +683,7 @@ function Gestures:begin_two_finger(round, cur, ids, now, opts)
 		zoomed = false,
 		tap_eligible = opts.tap_eligible == true,
 		frame_eligible = opts.tap_eligible == true,
+		shot_eligible = not round.press or not round.press.consumed,
 		tap_canceled = false,
 		removed_id = nil,
 		remaining_id = nil,
@@ -820,6 +838,13 @@ function Gestures:update_two_finger(round, cur, moved_ids, now, actions)
 		return
 	end
 	if not two.activated then
+		-- Two contacts can settle at slightly different speeds before the
+		-- third lands. A clear parallel stroke above already took priority.
+		if two.shot_eligible and now - round.start_time <= SHOT_ARRIVAL
+			and point_distance(p1.x, p1.y, bx.x1, bx.y1) <= SHOT_DRIFT
+			and point_distance(p2.x, p2.y, bx.x2, bx.y2) <= SHOT_DRIFT then
+			return
+		end
 		if not over_threshold then return end
 		two.activated = true
 		two.tap_eligible = false
@@ -1404,6 +1429,22 @@ function Gestures:feed_touch(input, now, ctx)
 		return actions
 	end
 
+	if round.phase == "camera" then
+		local point, rect = cur[round.primary], round.capture.rect
+		if count == 0 then
+			if video_ready(ctx) and round.ctx.epoch == ctx.epoch then
+				self:action(actions, { type = "screenshot", mode = "video" })
+			end
+			self:end_round(now, actions, "camera")
+		elseif not point or count ~= 1 or not video_ready(ctx) or ctx.epoch ~= round.ctx.epoch
+			or point.x < rect.ax or point.x > rect.bx or point.y < rect.ay or point.y > rect.by then
+			round.timer, round.phase = nil, "blocked"
+		else
+			round.last_x, round.last_y = point.x, point.y
+		end
+		return actions
+	end
+
 	if round.phase == "shot" then
 		if (#added > 0 and (#removed > 0 or round.shot.releasing)) or not video_ready(ctx) then
 			round.phase = "blocked"
@@ -1416,7 +1457,7 @@ function Gestures:feed_touch(input, now, ctx)
 	-- Never repurpose a pinch, a frame step, or fingers left after a lift.
 	if count >= 3 and #removed == 0 and now - round.start_time <= SHOT_ARRIVAL
 		and (round.phase == "press" or (round.phase == "two_pending"
-			and round.two.tap_eligible and not round.two.removed_id))
+			and round.two.shot_eligible and not round.two.removed_id))
 		and video_ready(round.ctx) and video_ready(ctx) then
 		self:update_shot(round, cur, count, now, actions)
 		return actions

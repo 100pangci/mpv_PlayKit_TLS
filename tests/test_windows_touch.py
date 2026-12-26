@@ -29,6 +29,7 @@ from build.patch_uosc_touch import (
     ELEMENTS_PROXIMITY_ANCHOR,
     MAIN_LOADER_ANCHOR,
     MODULE_DIR,
+    TIMELINE_THUMB_ANCHOR,
     TOUCH_FILES,
     TOUCH_MARKER,
     TOUCH_MODULES,
@@ -37,6 +38,7 @@ from build.patch_uosc_touch import (
     UOSC_ELEMENT,
     UOSC_ELEMENTS,
     UOSC_MAIN,
+    UOSC_TIMELINE,
     UOSC_TOUCH_PATCHED_FILES,
     install_touch_modules,
     patch_uosc_touch,
@@ -103,6 +105,7 @@ def fixture_texts() -> dict[str, str]:
         UOSC_CURSOR: cursor,
         UOSC_ELEMENT: element,
         UOSC_ELEMENTS: elements,
+        UOSC_TIMELINE: TIMELINE_THUMB_ANCHOR + " then return true end\n",
     }
 
 
@@ -244,6 +247,16 @@ class TouchPatchTests(unittest.TestCase):
             patch_uosc_touch(stage)
             for relative, data in snapshot.items():
                 self.assertEqual((stage / relative).read_bytes(), data, relative)
+
+    def test_timeline_thumbnail_anchor_is_checked_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            stage, files = self._stage(temporary)
+            path = files[UOSC_TIMELINE]
+            path.write_text("upstream changed", encoding="utf-8")
+            before = {k: v.read_bytes() for k, v in files.items()}
+            with self.assertRaisesRegex(BuildError, "timeline-touch-thumbnail"):
+                patch_uosc_touch(stage)
+            self.assertEqual(before, {k: v.read_bytes() for k, v in files.items()})
 
     def test_scale_marker_does_not_skip_touch_patch(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

@@ -19,7 +19,7 @@ profiles、截图、yt-dlp 在线播放和播放器内更新检测。所有历�
 
 - mpv（Windows: shinchiro 构建；Linux: pkgforge-dev AppImage）
 - yt-dlp
-- uosc（Linux 构建时仅对 `main.lua` 应用自动 UI 缩放补丁；Windows 额外安装原创触控模块，并在构建时对 `main.lua`、`lib/cursor.lua`、`elements/Element.lua`、`elements/Elements.lua` 应用 Windows 触控补丁，其余文件保持上游）与
+- uosc（Linux 构建时仅对 `main.lua` 应用自动 UI 缩放补丁；Windows 额外安装原创触控模块，并在构建时对 `main.lua`、`lib/cursor.lua`、`elements/Element.lua`、`elements/Elements.lua`、`elements/Timeline.lua` 应用 Windows 触控补丁，其余文件保持上游）与
   LXGW WenKai Mono Lite 字体
 - 播放器配置、profiles、按键菜单与原创本地脚本
 - Windows 原生触控：掌机/触屏上第一指即预览横滑进度，支持触控控件/菜单、双击、长按临时倍速、双指缩放平移与触控锁，真实鼠标/触控板输入自动恢复桌面交互；Linux 产物完全不包含（见 [docs/windows-touch.md](docs/windows-touch.md)）
@@ -106,8 +106,10 @@ Windows x64 包默认启用原生触控（Linux 不包含任何触控模块、�
 可直接拖时间轴、点按钮、浏览菜单；支持左右三分之一双击快退/快进 10 秒（连续
 三/四击累计 20/30 秒）、中央双击暂停、单指长按 2× 临时倍速、左右半屏竖滑亮度/
 音量、双指捏合缩放与平移、双指双击复位和触控锁。
-双指同时右滑逐帧前进，左滑逐帧后退，松手保持暂停。三指同时轻按截取无字幕原画，
+双指同时右滑逐帧前进，左滑逐帧后退，左上角显示时间，松手保持暂停。三指同时轻按截取无字幕原画，
 四指同时轻按保留当前字幕，两种截图均不包含播放器控件和 OSD。
+Windows 11 可能优先识别系统三指和四指手势。轻点画面调出控件后，**点按左侧锁上方的相机截原画，长按相机带字幕**，无需修改系统设置。
+拖动底部时间轴时会保留可用的缩略图预览。
 真实鼠标/触控板移动、按键或
 滚轮会自动恢复原鼠标布局与绑定，原 `osc=no`、`MBTN_LEFT ignore`、双击全屏、右键
 菜单、Alt+鼠标定位/拖窗、悬停缩略图、键盘和手柄保持不变。

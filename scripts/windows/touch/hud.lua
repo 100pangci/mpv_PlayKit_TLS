@@ -191,6 +191,15 @@ function Hud:lock_rect()
 	return { ax = ax, ay = ay, bx = ax + size, by = ay + size, size = size }
 end
 
+function Hud:camera_rect()
+	if not self.lock.camera_visible or self.lock.locked then return nil end
+	local lock = self:lock_rect()
+	local bottom = lock.ay - floor(lock.size * 0.15)
+	-- Keep clear of the title bar in small picture-in-picture windows.
+	if bottom - lock.size < 48 then return nil end
+	return { ax = lock.ax, bx = lock.bx, ay = bottom - lock.size, by = bottom, size = lock.size }
+end
+
 function Hud:in_lock_button(x, y)
 	if not self.lock.button_visible or self.lock.locked then return false end
 	local rect = self:lock_rect()
@@ -216,20 +225,22 @@ function Hud:draw_panel(parts, width, height, small)
 	return px, py, pw, ph
 end
 
-function Hud:draw_lock(parts, width, height)
-	local show = self.lock.locked or self.lock.button_visible
-	if not show then return end
-	local rect = self:lock_rect()
-	local locked = self.lock.locked
+local function draw_button(parts, rect, icon, locked)
 	local accent = locked and "6861FF" or "682167"
 	parts[#parts + 1] = rect_event(rect.ax, rect.ay, rect.bx, rect.by, "000000", "50")
 	parts[#parts + 1] = rect_event(rect.ax + 2, rect.ay + 2, rect.bx - 2, rect.by - 2, accent, locked and "20" or "60")
 	local cx = (rect.ax + rect.bx) / 2
 	local cy = (rect.ay + rect.by) / 2
-	local icon_size = math.floor(rect.size * 0.6)
-	parts[#parts + 1] = text_event(cx, cy, 5, icon_size, locked and "lock" or "lock_open", {
+	parts[#parts + 1] = text_event(cx, cy, 5, floor(rect.size * 0.6), icon, {
 		font = "MaterialIconsRound-Regular", color = "FFFFFF", outline = 1.5,
 	})
+end
+
+function Hud:draw_lock(parts, width, height)
+	if not self.lock.locked and not self.lock.button_visible then return end
+	local camera = self:camera_rect()
+	if camera then draw_button(parts, camera, "photo_camera", false) end
+	draw_button(parts, self:lock_rect(), self.lock.locked and "lock" or "lock_open", self.lock.locked)
 end
 
 function Hud:preview_text(data)
@@ -538,7 +549,8 @@ function Hud:hide_preview(reason)
 	self:sync_overlay(true)
 end
 
-function Hud:set_lock(locked, button_visible)
+function Hud:set_lock(locked, button_visible, camera_visible)
+	self.lock.camera_visible = button_visible and camera_visible
 	self.lock.locked = locked == true
 	self.lock.button_visible = button_visible == true
 	if self.lock.locked then self.lock_hint = false end

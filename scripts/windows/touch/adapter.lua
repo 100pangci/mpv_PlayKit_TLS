@@ -273,7 +273,9 @@ function Instance:update_lock_hud()
 	local locked = self.gestures.locked == true
 	local visible = self.ready and self.mode == "touch" and self.touch_show == true
 		and not self.menu_open and not locked
-	self.hud:set_lock(locked, visible)
+	local state = rawget(_G, "state") or {}
+	local camera = state.is_video and not state.is_image and not state.is_audio and not state.is_idle
+	self.hud:set_lock(locked, visible, camera)
 end
 
 function Instance:clear_hover()
@@ -510,6 +512,10 @@ function Instance:hit_test(x, y)
 	end
 	if self.hud and self.hud:in_lock_button(x, y) then
 		return { kind = "control", touch_button = "lock" }
+	end
+	local camera = self.hud and self.hud:camera_rect()
+	if contains_point(camera, x, y) then
+		return { kind = "control", touch_button = "camera", rect = camera }
 	end
 	local point_collides = rawget(_G, "point_collides_with")
 	if type(point_collides) ~= "function" then return nil end
@@ -935,7 +941,7 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 			end
 		elseif kind == "screenshot" then
 			-- Never capture the window/OSD or toggle subtitle visibility.
-			mp.commandv("screenshot", action.mode)
+			mp.commandv("osd-msg", "screenshot", action.mode)
 			self:debug("screenshot mode=%s", action.mode)
 		elseif kind == "frame_step" then
 			-- Native forward stepping briefly resumes decoding and auto-pauses.
@@ -944,7 +950,9 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 				and (action.first or mp.get_property_native("pause")) then
 				if action.first then self:write_property("pause", true, false, "frame-step") end
 				local command = action.forward and "frame-step" or "frame-back-step"
-				mp.commandv("no-osd", command)
+				local _, err = mp.commandv("no-osd", command)
+				-- Native progress follows the decoded frame, including reverse seeks.
+				if not err then mp.commandv("osd-msg", "show-progress") end
 				self:debug("frame gesture %s", command)
 			end
 		elseif kind == "tap_center" then
@@ -1059,7 +1067,12 @@ function Instance:on_touch_pos(touches)
 			return
 		end
 		local ctx = self:capture_context(now)
+		local before = self.gestures:touch_count()
 		local actions = self.gestures:feed_touch(touches, now, ctx)
+		if debug_enabled(self) and before ~= self.gestures:touch_count() then
+			self:debug("touch count=%d phase=%s", self.gestures:touch_count(),
+				self.gestures.round and self.gestures.round.phase or "idle")
+		end
 		self:process_actions(actions, now)
 		self:schedule_gesture_timer(mp.get_time())
 	end)
@@ -1482,6 +1495,10 @@ function Instance:register_hooks()
 		before_mouse_event = function(event, shortcut) return self:before_mouse_event(event, shortcut) end,
 		after_mouse_event = function(event, shortcut) return self:after_mouse_event(event, shortcut) end,
 		is_touch_mode = function() return self:is_autohide_suppressed() end,
+		timeline_preview = function()
+			if not self.ready or self.gestures.mode ~= "touch" then return nil end
+			return self.opts.preview ~= false and self.captured_surface == "control"
+		end,
 		ignore_proximity = function(element) return self:ignore_proximity(element) end,
 		element_visibility = function(element) return self:element_visibility(element) end,
 	}

@@ -53,14 +53,15 @@ local function check_gesture_commands()
 	if not mp.get_property_native("sid") then fail("test subtitle track is missing") end
 	local function capture(label)
 		mp.osd_message(label, 1)
-		mp.commandv("no-osd", "screenshot", "video")
-		mp.commandv("no-osd", "screenshot", "subtitles")
+		mp.commandv("osd-msg", "screenshot", "video")
+		mp.commandv("osd-msg", "screenshot", "subtitles")
 	end
 	capture("OSD A")
 	mp.add_timeout(0.25, function()
 		capture("DIFFERENT OSD")
 		local function check_step(command, expected, next_step)
 			mp.commandv("no-osd", command)
+			mp.commandv("osd-msg", "show-progress")
 			local deadline = mp.get_time() + 3
 			local function poll()
 				local pos = mp.get_property_number("time-pos", -1)

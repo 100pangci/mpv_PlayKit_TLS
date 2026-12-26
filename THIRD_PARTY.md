@@ -8,7 +8,7 @@
 | mpv (Windows) | [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake) | 播放器 | GPL-2.0-or-later / LGPL-2.1-or-later（按组件） | `mpv.exe`, `mpv.com`, `d3dcompiler_43.dll` |
 | mpv (Linux) | [pkgforge-dev/mpv-AppImage](https://github.com/pkgforge-dev/mpv-AppImage) | 播放器运行时 | 按对象分别适用：GPL-3.0-or-later（AppImage 打包/运行时）；GPL-2.0-or-later / LGPL-2.1-or-later（其中 mpv 本体） | `mpv/` |
 | yt-dlp | [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp) | 在线视频解析 | Unlicense | `yt-dlp.exe` / `yt-dlp` |
-| uosc | [tomasklaen/uosc](https://github.com/tomasklaen/uosc) | UI 与菜单 | 按对象分别适用：LGPL-2.1-or-later（uosc 主体）；MIT（`lib/fzy.lua`）、MPL-2.0（`lib/utils.lua` 的 thumbfast FFI 片段）、Apache-2.0（图标字体）；`main.lua` 含本项目构建时缩放补丁，Windows 包的 `main.lua`/`lib/cursor.lua`/`elements/Element.lua`/`elements/Elements.lua` 另含本项目 Windows 触控补丁，`lib/playkit_touch/` 为本项目原创模块（见下文） | `portable_config/scripts/uosc/` |
+| uosc | [tomasklaen/uosc](https://github.com/tomasklaen/uosc) | UI 与菜单 | 按对象分别适用：LGPL-2.1-or-later（uosc 主体）；MIT（`lib/fzy.lua`）、MPL-2.0（`lib/utils.lua` 的 thumbfast FFI 片段）、Apache-2.0（图标字体）；`main.lua` 含本项目构建时缩放补丁，Windows 包的 `main.lua`/`lib/cursor.lua`/`elements/Element.lua`/`elements/Elements.lua`/`elements/Timeline.lua` 另含本项目 Windows 触控补丁，`lib/playkit_touch/` 为本项目原创模块（见下文） | `portable_config/scripts/uosc/` |
 | uosc / Material Icons | [google/material-design-icons](https://github.com/google/material-design-icons) | uosc 图标字体 | Apache-2.0 | `portable_config/fonts/uosc_icons.otf` |
 | fzy (Lua) | [swarn/fzy-lua](https://github.com/swarn/fzy-lua) | uosc 菜单模糊匹配 | MIT | `portable_config/scripts/uosc/lib/fzy.lua` |
 | thumbfast FFI 片段 | [po5/thumbfast](https://github.com/po5/thumbfast) | uosc 缩略图 FFI 声明 | MPL-2.0 | `portable_config/scripts/uosc/lib/utils.lua` |
@@ -139,8 +139,8 @@ SPDX**（例如 `LICENSE.LGPL` 标为 `LGPL-2.1-or-later`，`LICENSE.GPL` 标为
   `lib/playkit_touch/` 安装本项目原创的 `gestures.lua`、`adapter.lua`、`hud.lua`
   （按 GPL-3.0-or-later 分发，仍属于本项目自有代码），并修改
   `main.lua`（base scale + 触控倍率、加载适配层）、`lib/cursor.lua`（触摸/鼠标
-  分流钩子）、`elements/Element.lua`（触控显隐）与 `elements/Elements.lua`
-  （触控无悬停 proximity）；这些修改文件带有本项目名称与日期说明。Linux 产物
+  分流钩子）、`elements/Element.lua`（触控显隐）、 `elements/Elements.lua`
+  （触控无悬停 proximity）与 `elements/Timeline.lua`（触屏拖动时保留缩略图）；这些修改文件带有本项目名称与日期说明。Linux 产物
   不含触控补丁标记、模块或 `playkit_touch.conf`，`build.verify` 会强制区分。
   完整源码即包内的 Lua 文件，符合 LGPL-2.1 对修改与源码的要求。上游发布若改动
   补丁锚点，构建会明确失败而不是静默发布未打补丁的 UI。
