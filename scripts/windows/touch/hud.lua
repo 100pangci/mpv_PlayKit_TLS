@@ -13,8 +13,7 @@ local THUMB_INTERVAL = 1 / 25
 local FEEDBACK_DURATION = 1.2
 local TOAST_DURATION = 1.8
 local LOCK_HINT_DURATION = 2.4
-local MIN_LOCK_BUTTON = 56
-local LOCK_MARGIN = 12
+local LOCK_SIZE = 80 -- OSD pixels at 720p to 1080p
 local PANEL_HEIGHT = 92
 local PANEL_HEIGHT_SMALL = 66
 local PANEL_TOP = 18
@@ -182,10 +181,13 @@ end
 
 function Hud:lock_rect()
 	local width, height = self:display_size()
-	local size = MIN_LOCK_BUTTON
-	if width < size + LOCK_MARGIN * 2 then size = math.max(44, width - LOCK_MARGIN * 2) end
-	if height < size + LOCK_MARGIN * 2 then size = math.max(44, height - LOCK_MARGIN * 2) end
-	local ax, ay = LOCK_MARGIN, LOCK_MARGIN
+	-- Use the same left-center rectangle for drawing and hit testing.
+	-- Grow on high-resolution screens and leave room for controls in PiP.
+	local short = math.min(width, height)
+	local preferred = LOCK_SIZE * clamp(1, short / 1080, 2)
+	local size = floor(math.min(preferred, math.max(44, short / 8), short))
+	local ax = floor(math.min(size / 4, (width - size) / 2))
+	local ay = floor((height - size) / 2)
 	return { ax = ax, ay = ay, bx = ax + size, by = ay + size, size = size }
 end
 
@@ -224,7 +226,7 @@ function Hud:draw_lock(parts, width, height)
 	parts[#parts + 1] = rect_event(rect.ax + 2, rect.ay + 2, rect.bx - 2, rect.by - 2, accent, locked and "20" or "60")
 	local cx = (rect.ax + rect.bx) / 2
 	local cy = (rect.ay + rect.by) / 2
-	local icon_size = math.floor(rect.size * 0.5)
+	local icon_size = math.floor(rect.size * 0.6)
 	parts[#parts + 1] = text_event(cx, cy, 5, icon_size, locked and "lock" or "lock_open", {
 		font = "MaterialIconsRound-Regular", color = "FFFFFF", outline = 1.5,
 	})

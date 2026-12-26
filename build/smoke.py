@@ -252,6 +252,12 @@ def main(argv: list[str] | None = None) -> int:
         ]
 
         if args.platform == "windows-x64":
+            run_test(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                 "-File", ROOT / "tests" / "smoke_in_place.ps1", "-Stage", stage, "-Work", home],
+                cwd=stage, timeout=args.timeout, env=env,
+                required_output="in-place installer smoke passed",
+            )
             mpv = stage / "mpv.exe"
             ytdlp = stage / "yt-dlp.exe"
             player = [mpv, f"--config-dir={stage / 'portable_config'}"]

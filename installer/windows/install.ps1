@@ -2,7 +2,7 @@
 <#
     mpv PlayKit - Windows installer.
 
-    Installs a copy of the portable package into a per-user directory, creates
+    Registers the extracted package in place for the current user, creates
     Start Menu/desktop shortcuts and registers "Open with" entries and context
     menu verbs under HKCU only (no administrator rights, no system-wide
     changes).  Original code, licensed GPL-3.0-or-later.
@@ -28,10 +28,20 @@ $script:ProgId = 'mpv-playkit'
 $script:UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\mpv-playkit'
 
 $script:PackageRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $InstallDir) {
-    $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\mpv-playkit'
+# The GUI and its worker always register the folder containing mpv.exe.
+# Preserve explicit copy installs for existing unattended deployment scripts.
+if ($Silent -and $InstallDir) {
+    $InstallDir = [IO.Path]::GetFullPath($InstallDir)
+    if ($InstallDir.TrimEnd('\') -ieq $script:PackageRoot.TrimEnd('\')) {
+        $InstallDir = $script:PackageRoot
+    } elseif ($InstallDir -eq [IO.Path]::GetPathRoot($InstallDir)) {
+        throw '复制安装需要独立的目标文件夹。'
+    } else {
+        $InstallDir = $InstallDir.TrimEnd('\')
+    }
+} else {
+    $InstallDir = $script:PackageRoot
 }
-$InstallDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 $script:TargetExe = Join-Path $InstallDir 'mpv.exe'
 
 function Write-Log {
@@ -389,6 +399,8 @@ function Register-Integration {
     Set-ItemProperty -Path $script:UninstallKey -Name 'DisplayIcon' -Value "$icon,0"
     Set-ItemProperty -Path $script:UninstallKey -Name 'Publisher' -Value 'mpv PlayKit TLS contributors'
     Set-ItemProperty -Path $script:UninstallKey -Name 'InstallLocation' -Value $Target
+    $mode = if ($Target -ieq $script:PackageRoot) { 'InPlace' } else { 'Copy' }
+    Set-ItemProperty -Path $script:UninstallKey -Name 'InstallMode' -Value $mode
     $uninstallScript = Join-Path $Target 'installer\windows\uninstall.ps1'
     $uninstallCommand = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$uninstallScript`""
     Set-ItemProperty -Path $script:UninstallKey -Name 'UninstallString' -Value $uninstallCommand
@@ -418,16 +430,15 @@ function Install-PlayKit {
         throw "安装包不完整：找不到 portable_config（$Source）"
     }
 
-    Write-Log '正在复制文件...'
-    Copy-Package -Source $Source -Target $Target
-
-    # A fresh package starts from its official configuration.  Re-apply the
-    # preserved user patches (or the patches captured above) to it.
-    if (Test-Path -LiteralPath (Join-Path $Target 'updater\playkit-updater.exe')) {
+    # Registration alone must never rewrite a working portable configuration.
+    if ($Source -ine $Target) {
+        Write-Log '正在复制文件...'
+        Copy-Package -Source $Source -Target $Target
+        if (-not (Test-Path -LiteralPath (Join-Path $Target 'updater\playkit-updater.exe'))) {
+            throw '安装包缺少 updater\playkit-updater.exe，无法应用用户配置。'
+        }
         Write-Log '正在应用用户配置 patch...'
         Invoke-Updater -Root $Target -Arguments @('repair', '--root', $Target, '--quiet') | Out-Null
-    } else {
-        throw '安装包缺少 updater\playkit-updater.exe，无法应用用户配置。'
     }
 
     $exe = Join-Path $Target 'mpv.exe'
@@ -473,30 +484,18 @@ function Show-Gui {
     $form.Font = [System.Drawing.SystemFonts]::MessageBoxFont
 
     $label = New-Object System.Windows.Forms.Label
-    $label.Text = '安装位置：'
-    $label.Location = New-Object System.Drawing.Point(16, 18)
+    $label.Text = '就地安装，播放器将从以下目录运行。请保留此文件夹。'
+    $label.Location = New-Object System.Drawing.Point(16, 16)
     $label.AutoSize = $true
     $form.Controls.Add($label)
 
-    $pathBox = New-Object System.Windows.Forms.TextBox
-    $pathBox.Location = New-Object System.Drawing.Point(16, 40)
-    $pathBox.Size = New-Object System.Drawing.Size(440, 24)
-    $pathBox.Text = $InstallDir
-    $form.Controls.Add($pathBox)
-
-    $browse = New-Object System.Windows.Forms.Button
-    $browse.Text = '浏览...'
-    $browse.Location = New-Object System.Drawing.Point(464, 38)
-    $browse.Size = New-Object System.Drawing.Size(80, 28)
-    $browse.Add_Click({
-        $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dialog.Description = '选择 mpv PlayKit 的安装位置'
-        $dialog.SelectedPath = $pathBox.Text
-        if ($dialog.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) {
-            $pathBox.Text = $dialog.SelectedPath
-        }
-    })
-    $form.Controls.Add($browse)
+    $location = New-Object System.Windows.Forms.Label
+    $location.Location = New-Object System.Drawing.Point(16, 42)
+    $location.Size = New-Object System.Drawing.Size(528, 28)
+    $location.AutoEllipsis = $true
+    $location.UseMnemonic = $false
+    $location.Text = $script:PackageRoot
+    $form.Controls.Add($location)
 
     $desktopBox = New-Object System.Windows.Forms.CheckBox
     $desktopBox.Text = '创建桌面快捷方式'
@@ -562,7 +561,7 @@ function Show-Gui {
     $form.Controls.Add($cancel)
 
     $installerScript = $PSCommandPath
-    $worker = @{ Runspace = $null; PowerShell = $null; Result = $null; Target = $null }
+    $worker = @{ Runspace = $null; PowerShell = $null; Result = $null }
     $launchButton = New-Object System.Windows.Forms.Button
     $launchButton.Text = '运行 mpv'
     $launchButton.Location = $install.Location
@@ -570,7 +569,7 @@ function Show-Gui {
     $launchButton.Visible = $false
     $launchButton.Add_Click({
         try {
-            Start-Process -FilePath (Join-Path $worker.Target 'mpv.exe') -WorkingDirectory $worker.Target
+            Start-Process -FilePath (Join-Path $script:PackageRoot 'mpv.exe') -WorkingDirectory $script:PackageRoot
             $form.Close()
         } catch {
             [System.Windows.Forms.MessageBox]::Show(
@@ -583,7 +582,7 @@ function Show-Gui {
     $timer.Interval = 150
     $setInstalling = {
         param([bool]$Busy)
-        foreach ($control in @($pathBox, $browse, $desktopBox, $startBox, $contextBox, $assocBox, $install, $cancel)) {
+        foreach ($control in @($desktopBox, $startBox, $contextBox, $assocBox, $install, $cancel)) {
             $control.Enabled = -not $Busy
         }
         $form.UseWaitCursor = $Busy
@@ -608,7 +607,7 @@ function Show-Gui {
 
     $form.Add_FormClosing({
         param($sender, $eventArgs)
-        # An interrupted copy or registry update can leave a partial install.
+        # Do not interrupt a registry update.
         if ($timer.Enabled) { $eventArgs.Cancel = $true }
     })
     $timer.Add_Tick({
@@ -633,7 +632,6 @@ function Show-Gui {
             $defaults.Visible = $true
         }
         $form.UseWaitCursor = $false
-        $pathBox.Text = $worker.Target
         $install.Visible = $false
         $launchButton.Visible = $true
         $cancel.Text = '关闭'
@@ -643,29 +641,7 @@ function Show-Gui {
     })
 
     $install.Add_Click({
-        $target = $pathBox.Text.Trim()
-        if (-not $target) {
-            [System.Windows.Forms.MessageBox]::Show($form, '请选择安装位置。', 'mpv PlayKit', 'OK', 'Warning') | Out-Null
-            return
-        }
-        try {
-            $target = [IO.Path]::GetFullPath($target).TrimEnd('\')
-        } catch {
-            [System.Windows.Forms.MessageBox]::Show($form, '安装位置无效。', 'mpv PlayKit', 'OK', 'Warning') | Out-Null
-            return
-        }
-        if ((Test-Path -LiteralPath (Join-Path $target 'mpv.exe')) -and
-            ([IO.Path]::GetFullPath($target) -ine [IO.Path]::GetFullPath($script:PackageRoot))) {
-            $answer = [System.Windows.Forms.MessageBox]::Show(
-                $form,
-                "目标目录已存在 mpv PlayKit，是否覆盖安装？`n`n$target",
-                'mpv PlayKit', 'YesNo', 'Question')
-            if ($answer -ne 'Yes') { return }
-        }
-
-        $running = @(Get-Process -Name 'mpv' -ErrorAction SilentlyContinue | Where-Object {
-            try { $_.Path -and ([IO.Path]::GetFullPath($_.Path) -ieq [IO.Path]::GetFullPath((Join-Path $target 'mpv.exe'))) } catch { $false }
-        })
+        $running = @(Get-RunningMpv)
         if ($running.Count -gt 0) {
             [System.Windows.Forms.MessageBox]::Show($form, '请先关闭正在运行的 mpv PlayKit。', 'mpv PlayKit', 'OK', 'Warning') | Out-Null
             return
@@ -674,7 +650,6 @@ function Show-Gui {
         & $setInstalling $true
         $status.Text = '正在安装，请稍候...'
         try {
-            $worker.Target = $target
             # Use an STA runspace for WScript.Shell and retain console logging.
             $worker.Runspace = [RunspaceFactory]::CreateRunspace($Host)
             $worker.Runspace.ApartmentState = 'STA'
@@ -683,7 +658,6 @@ function Show-Gui {
             $worker.PowerShell.Runspace = $worker.Runspace
             $options = @{
                 GuiWorker = $true
-                InstallDir = $target
                 NoDesktopShortcut = -not $desktopBox.Checked
                 NoStartMenuShortcut = -not $startBox.Checked
                 NoContextMenu = -not $contextBox.Checked

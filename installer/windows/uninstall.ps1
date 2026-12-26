@@ -2,7 +2,7 @@
 <#
     mpv PlayKit - Windows uninstaller.
 
-    Removes the shortcuts, HKCU registrations and files created by install.ps1.
+    Removes shortcuts and HKCU registrations. Files belong to the user unless copied by setup.
     Original code, licensed GPL-3.0-or-later.
 
     GUI:     uninstall.cmd (or the Start Menu shortcut)
@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 $script:ProgId = 'mpv-playkit'
 $script:InstallDir = [IO.Path]::GetFullPath(
     (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-).TrimEnd('\')
+)
 $script:TargetExe = Join-Path $script:InstallDir 'mpv.exe'
 $script:UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\mpv-playkit'
 
@@ -173,10 +173,27 @@ function Remove-Files {
     }
 }
 
+function Test-CopyInstall {
+    # No mode in legacy registrations. Preserve files unless setup explicitly
+    # recorded a copy at this exact path. Never unregister a different copy.
+    $entry = Get-ItemProperty -LiteralPath $script:UninstallKey -ErrorAction SilentlyContinue
+    if (-not $entry.InstallLocation) {
+        throw '当前用户没有注册 mpv PlayKit，无需卸载。'
+    }
+    $registered = [IO.Path]::GetFullPath($entry.InstallLocation)
+    if ($registered.TrimEnd('\') -ine $script:InstallDir.TrimEnd('\')) {
+        throw "请从已注册的目录卸载 mpv PlayKit：$registered"
+    }
+    return ($entry.InstallMode -eq 'Copy' -and
+        $script:InstallDir -ne [IO.Path]::GetPathRoot($script:InstallDir))
+}
+
 function Uninstall-PlayKit {
     param([bool]$KeepData)
 
-    $running = @(Get-RunningMpv)
+    $removeFiles = Test-CopyInstall
+    $running = @()
+    if ($removeFiles) { $running = @(Get-RunningMpv) }
     if ($running.Count -gt 0) {
         Write-Log '正在关闭 mpv PlayKit...'
         $running | Stop-Process -Force
@@ -186,8 +203,10 @@ function Uninstall-PlayKit {
     Write-Log '正在移除快捷方式与注册表项...'
     Remove-Integration -Extensions (Get-MediaExtensions)
 
-    Write-Log '正在删除文件...'
-    Remove-Files -KeepData $KeepData
+    if ($removeFiles) {
+        Write-Log '正在删除文件...'
+        Remove-Files -KeepData $KeepData
+    }
     Write-Log '卸载完成。'
 }
 
@@ -207,15 +226,25 @@ function Show-Gui {
 
     $label = New-Object System.Windows.Forms.Label
     $label.Text = "将卸载以下位置的 mpv PlayKit：`n$($script:InstallDir)"
+    $label.UseMnemonic = $false
     $label.Location = New-Object System.Drawing.Point(16, 16)
     $label.Size = New-Object System.Drawing.Size(488, 44)
     $form.Controls.Add($label)
 
+    $copyInstall = Test-CopyInstall
     $keepBox = New-Object System.Windows.Forms.CheckBox
     $keepBox.Text = '保留 portable_config（配置、脚本选项与个人数据）'
     $keepBox.Location = New-Object System.Drawing.Point(16, 72)
     $keepBox.AutoSize = $true
-    $form.Controls.Add($keepBox)
+    if ($copyInstall) {
+        $form.Controls.Add($keepBox)
+    } else {
+        $notice = New-Object System.Windows.Forms.Label
+        $notice.Text = '仅移除快捷方式和系统注册。播放器、配置及目录中的其他文件都会保留。'
+        $notice.Location = New-Object System.Drawing.Point(16, 72)
+        $notice.Size = New-Object System.Drawing.Size(488, 48)
+        $form.Controls.Add($notice)
+    }
 
     $uninstall = New-Object System.Windows.Forms.Button
     $uninstall.Text = '卸载'

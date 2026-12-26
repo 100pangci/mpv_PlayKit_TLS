@@ -75,7 +75,8 @@ BSD-2-Clause；完整许可证文本随包放在 `licenses/eisa01-mpv-scripts/LI
 发布页：<https://github.com/100pangci/mpv_PlayKit_TLS/releases>
 
 - Windows：解压 `mpv-PlayKit-<version>-windows-x64.zip`，双击 `mpv.exe`。
-  也可以双击 `installer\windows\install.cmd` 安装到当前用户目录，创建开始菜单、
+  把解压后的文件夹放到长期使用的位置，双击 `installer\windows\install.cmd` 即可就地安装。
+  安装器直接使用当前文件夹中的播放器，可为当前用户创建开始菜单、
   桌面快捷方式、右键菜单和“打开方式”注册（不需要管理员权限，详见
   [installer/README.md](installer/README.md)）。
   单实例启动：把媒体文件交给包根目录的 `umpv.exe`，或运行

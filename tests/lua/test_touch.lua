@@ -1913,16 +1913,18 @@ run_test("L3: visible lock button, locked touch only shows unlock, long press un
 	local overlay = latest_overlay(w)
 	ok(overlay ~= nil, "lock button overlay visible with controls")
 	contains_text(overlay and overlay.data, "lock_open", "unlocked lock button icon drawn")
-	local rect = { ax = 12, ay = 12, bx = 68, by = 68 }
-	eq(rect.bx > rect.ax and rect.by > rect.ay, true, "lock button 56x56 logical px")
+	-- The harness starts at 1012x720. Check the rendered position and
+	-- size, then exercise both center and edge hits through the adapter.
+	contains_text(overlay.data, "\\pos(60,360)\\fs48", "large left-center lock icon")
+	contains_text(overlay.data, "m 20 320 l 100 320 l 100 400", "80px lock background")
 	-- Slide off the lock button cancels the tap.
-	w:touch(500, { { id = 1, x = 40, y = 40 } })
+	w:touch(500, { { id = 1, x = 60, y = 360 } })
 	w:touch(530, { { id = 1, x = 200, y = 300 } })
 	w:touch(560, {})
 	eq(#w.seek_commands, 0, "lock button slide-off does not swipe video")
 	contains_text((latest_overlay(w) or {}).data, "lock_open", "still unlocked after slide off")
 	-- Tap the lock button.
-	w:touch(700, { { id = 2, x = 40, y = 40 } })
+	w:touch(700, { { id = 2, x = 98, y = 398 } })
 	w:touch(740, {})
 	local locked_overlay = latest_overlay(w)
 	contains_text(locked_overlay and locked_overlay.data, "}lock", "locked icon shown")
@@ -1961,10 +1963,43 @@ run_test("L3: visible lock button, locked touch only shows unlock, long press un
 	shutdown(w)
 end)
 
+run_test("L3b: left swipes remain available outside the visible lock", function()
+	local w = boot_ready()
+	-- A hidden lock cannot intercept the first horizontal swipe.
+	w:touch(10, { { id = 1, x = 60, y = 360 } })
+	w:touch(50, { { id = 1, x = 300, y = 360 } })
+	w:touch(90, {})
+	eq(#w.seek_commands, 1, "hidden lock does not consume a seek")
+	show_controls(w, 200)
+	-- A vertical swipe starting above the lock keeps its brightness capture.
+	w:touch(650, { { id = 2, x = 60, y = 285 } })
+	w:touch(700, { { id = 2, x = 60, y = 360 } })
+	w:touch(740, {})
+	ok(last_prop(w, "brightness") ~= nil, "brightness swipe crosses visible lock")
+	contains_text((latest_overlay(w) or {}).data, "lock_open", "swipe does not lock")
+	shutdown(w)
+end)
+
+run_test("L3c: lock follows the left edge and window height after resize", function()
+	local w = boot_ready()
+	show_controls(w, 10)
+	for index, size in ipairs({ {3840, 2160, 160}, {720, 1280, 80}, {320, 180, 44} }) do
+		local width, height, side = size[1], size[2], size[3]
+		w.display.width, w.display.height = width, height
+		w:external_property(500 + index * 100, "osd-dimensions", { w = width, h = height })
+		local x, y = 3 * side / 4, height / 2
+		contains_text((latest_overlay(w) or {}).data, string.format("\\pos(%d,%d)\\fs%d",
+			x, y, math.floor(side * 0.6)), "resized icon " .. width .. "x" .. height)
+	end
+	tap(w, 900, 33, 90)
+	contains_text((latest_overlay(w) or {}).data, "}lock", "small-window hot zone follows icon")
+	shutdown(w)
+end)
+
 run_test("L4: mouse takeover releases touch lock; disable releases lock", function()
 	local w = boot_ready()
 	show_controls(w, 10)
-	w:touch(500, { { id = 1, x = 40, y = 40 } })
+	w:touch(500, { { id = 1, x = 60, y = 360 } })
 	w:touch(540, {})
 	contains_text((latest_overlay(w) or {}).data, "}lock", "locked")
 	w:mouse_pos(600, { x = 100, y = 100, hover = true })
@@ -1979,7 +2014,7 @@ run_test("L4: mouse takeover releases touch lock; disable releases lock", functi
 
 	local w2 = boot_ready()
 	show_controls(w2, 10)
-	w2:touch(500, { { id = 1, x = 40, y = 40 } })
+	w2:touch(500, { { id = 1, x = 60, y = 360 } })
 	w2:touch(540, {})
 	contains_text((latest_overlay(w2) or {}).data, "}lock", "locked before disable")
 	w2:send_uosc_message("playkit-touch-disable")
