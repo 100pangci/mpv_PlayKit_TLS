@@ -141,11 +141,17 @@ def smoke_touch(
     # windowed native-touch option readback, seek and adapter status.
     sample = home / "window-touch-test.y4m"
     write_window_video(sample)
+    subtitles = sample.with_suffix(".srt")
+    subtitles.write_text("1\n00:00:00,000 --> 00:00:02,900\nPlayKit subtitles\n\n", encoding="ascii")
+    shots = home / "gesture-captures"
+    shots.mkdir()
     output = run_test(
         [
             mpv, f"--config-dir={stage / 'portable_config'}",
             "--vo=gpu-next", "--no-audio", "--force-window=yes",
-            "--keep-open=yes", *real_config_options,
+            "--keep-open=yes", "--pause", *real_config_options,
+            "--sub-auto=no", f"--sub-file={subtitles}", "--sid=1", "--sub-visibility=yes",
+            f"--screenshot-directory={shots}", "--screenshot-template=touch-%04n", "--screenshot-format=png",
             f"--script={ROOT / 'tests' / 'lua' / 'smoke_touch_window.lua'}",
             "--msg-level=all=info",
             sample,
@@ -153,7 +159,15 @@ def smoke_touch(
         cwd=stage, timeout=timeout, env=env,
         required_output="TOUCH_WINDOW_SMOKE_OK",
     )
-    log("touch real-window video smoke ok")
+    captures = sorted(shots.glob("touch-*.png"))
+    if len(captures) != 4:
+        fail(f"expected four gesture test screenshots, got {len(captures)}")
+    video, sub, video_again, sub_again = [path.read_bytes() for path in captures]
+    if not video or not sub or video == sub:
+        fail("subtitle and clean screenshot modes did not produce distinct images")
+    if video != video_again or sub != sub_again:
+        fail("changing OSD altered screenshots of the same paused frame")
+    log("touch real-window video, screenshot modes and paused frame steps ok")
     if "TOUCH_WINDOW_SMOKE_FAIL" in output:
         fail(f"touch window smoke reported failure:\n{output[-4000:]}")
 

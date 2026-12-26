@@ -45,6 +45,44 @@ local function finish(code)
 	mp.commandv("quit", tostring(code))
 end
 
+-- Exercise the native commands used by the adapter on a paused 30 fps clip.
+-- Capture the same frame twice with different OSD text for each mode.
+local function check_gesture_commands()
+	local start = mp.get_property_number("time-pos")
+	if not start then fail("missing frame timestamp"); finish(1); return end
+	if not mp.get_property_native("sid") then fail("test subtitle track is missing") end
+	local function capture(label)
+		mp.osd_message(label, 1)
+		mp.commandv("no-osd", "screenshot", "video")
+		mp.commandv("no-osd", "screenshot", "subtitles")
+	end
+	capture("OSD A")
+	mp.add_timeout(0.25, function()
+		capture("DIFFERENT OSD")
+		local function check_step(command, expected, next_step)
+			mp.commandv("no-osd", command)
+			local deadline = mp.get_time() + 3
+			local function poll()
+				local pos = mp.get_property_number("time-pos", -1)
+				if mp.get_property_native("pause") and not mp.get_property_native("seeking")
+					and math.abs(pos - expected) < 0.012 then
+					msg.info(string.format("%s paused at %.4f", command, pos))
+					next_step()
+				elseif mp.get_time() > deadline then
+					fail(string.format("%s expected pause at %.4f, got %.4f", command, expected, pos))
+					finish(1)
+				else
+					mp.add_timeout(0.05, poll)
+				end
+			end
+			mp.add_timeout(0.1, poll)
+		end
+		check_step("frame-step", start + 1 / 30, function()
+			check_step("frame-back-step", start, function() finish(0) end)
+		end)
+	end)
+end
+
 mp.register_event("file-loaded", function()
 	if started then return end
 	started = true
@@ -83,7 +121,7 @@ mp.register_event("file-loaded", function()
 						fail("windowed status touch_emulate_mouse ~= false")
 					end
 				end
-				finish(#failures == 0 and 0 or 1)
+				if #failures == 0 then check_gesture_commands() else finish(1) end
 			end)
 		end)
 	end)

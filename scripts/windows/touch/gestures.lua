@@ -14,6 +14,8 @@ local EPS = 0.01
 local TAP_RADIUS = 40
 local TWO_TAP_RADIUS = 40
 local TWO_ARRIVAL_MS = 150
+local SHOT_ARRIVAL = 0.18
+local FRAME_INTERVAL = 0.075
 
 local function clamp(minimum, value, maximum)
 	if value < minimum then return minimum end
@@ -354,6 +356,44 @@ function Gestures:begin_touch_mode(ctx, now, actions)
 	self:action(actions, { type = "mode", mode = "touch" })
 end
 
+local function video_ready(ctx)
+	return ctx.is_video and not ctx.is_idle and not ctx.is_image and not ctx.is_audio
+end
+
+-- A three-finger chord may still grow into four. Track the maximum number
+-- actually down together and fire once, only when the last finger lifts.
+function Gestures:update_shot(round, cur, count, now, actions)
+	local shot = round.shot
+	if not shot then
+		self:clear_pending_taps()
+		round.timer = nil
+		round.phase = "shot"
+		shot = { origins = round.origins, peak = 0 }
+		round.shot = shot
+	end
+	if count == 0 then
+		self:action(actions, { type = "screenshot", mode = shot.peak == 4 and "subtitles" or "video" })
+		self:end_round(now, actions, "screenshot")
+		return
+	end
+	if count < shot.peak then shot.releasing = true end
+	for id, point in pairs(cur) do
+		local origin = shot.origins[id]
+		if not origin then
+			if shot.releasing or now - round.start_time > SHOT_ARRIVAL then
+				round.phase = "blocked"
+				return
+			end
+			shot.origins[id] = point
+		elseif point_distance(point.x, point.y, origin.x, origin.y) > self.options.deadzone then
+			round.phase = "blocked"
+			return
+		end
+	end
+	if count > 4 then round.phase = "blocked" end
+	shot.peak = math.max(shot.peak, count)
+end
+
 -- Start a new touch round from the first point(s) of a snapshot.
 function Gestures:start_round(cur, added_ids, ctx, now, actions)
 	ctx = ctx or {}
@@ -366,6 +406,7 @@ function Gestures:start_round(cur, added_ids, ctx, now, actions)
 		capture = ctx.hit,
 		ignored = {},
 		last_x = nil, last_y = nil,
+		origins = {},
 	}
 	self.round = round
 	self:action(actions, { type = "round_start" })
@@ -417,11 +458,15 @@ function Gestures:start_round(cur, added_ids, ctx, now, actions)
 	end
 
 	if #ids >= 3 then
-		round.phase = "blocked"
 		self.touches = cur
-		self:action(actions, { type = "gesture_blocked", reason = "three-fingers" })
+		if video_ready(ctx) then
+			self:update_shot(round, cur, #ids, now, actions)
+		else
+			round.phase = "blocked"
+		end
 		return
 	end
+	for id, point in pairs(cur) do round.origins[id] = point end
 
 	if #ids == 2 then
 		self.pending_single = nil
@@ -587,6 +632,7 @@ function Gestures:begin_two_finger(round, cur, ids, now, opts)
 	opts = opts or {}
 	local p1, p2 = copy_point(cur[ids[1]]), copy_point(cur[ids[2]])
 	local ctx = round.ctx
+	for id, point in pairs(cur) do round.origins[id] = round.origins[id] or point end
 	round.phase = "two_pending"
 	round.primary = ids[1]
 	round.last_x, round.last_y = p1.x, p1.y
@@ -618,6 +664,7 @@ function Gestures:begin_two_finger(round, cur, ids, now, opts)
 		active = false,
 		zoomed = false,
 		tap_eligible = opts.tap_eligible == true,
+		frame_eligible = opts.tap_eligible == true,
 		tap_canceled = false,
 		removed_id = nil,
 		remaining_id = nil,
@@ -736,6 +783,41 @@ function Gestures:update_two_finger(round, cur, moved_ids, now, actions)
 	local deadzone = self.options.deadzone
 	local over_threshold = two.max_move[id1] > deadzone or two.max_move[id2] > deadzone
 		or mid_move > deadzone or dist_change > deadzone
+	-- Decide once. A pinch can pan horizontally after it starts, whereas a
+	-- parallel horizontal stroke stays in frame mode even when reversed.
+	if not two.activated and over_threshold and two.frame_eligible and video_ready(ctx) then
+		local dx1, dx2 = p1.x - bx.x1, p2.x - bx.x2
+		local dy1, dy2 = p1.y - bx.y1, p2.y - bx.y2
+		local parallel = dx1 * dx2 > 0 and math.min(math.abs(dx1), math.abs(dx2)) > deadzone
+			and math.abs(dx1) >= math.abs(dy1) * self.options.axis_ratio
+			and math.abs(dx2) >= math.abs(dy2) * self.options.axis_ratio
+			and dist_change <= math.max(deadzone, math.abs(mid_dx) * 0.5)
+		if parallel then
+			self:clear_pending_taps()
+			round.timer, round.phase = nil, "two_consumed"
+			two.activated, two.tap_eligible = true, false
+			two.stepping = ctx.seekable and { x1 = bx.x1, x2 = bx.x2 } or nil
+			if not two.stepping then
+				self:action(actions, { type = "feedback", kind = "seek_unavailable" })
+			end
+		elseif dx1 * dx2 >= 0 and math.abs(mid_dx) > math.abs(mid_dy) * self.options.axis_ratio
+			and math.min(math.abs(dx1), math.abs(dx2)) <= deadzone
+			and math.max(math.abs(dx1), math.abs(dx2)) < deadzone * 3 then
+			-- Windows can deliver the two moves in adjacent snapshots.
+			return
+		end
+	end
+	local step = two.stepping
+	if step then
+		local dx1, dx2 = p1.x - step.x1, p2.x - step.x2
+		local stride = step.time and math.max(2 * deadzone, ctx.osd_width / 32) or deadzone
+		if dx1 * dx2 > 0 and math.min(math.abs(dx1), math.abs(dx2)) >= stride
+			and (not step.time or now - step.time >= FRAME_INTERVAL) then
+			self:action(actions, { type = "frame_step", forward = dx1 > 0, first = not step.time })
+			step.x1, step.x2, step.time = p1.x, p2.x, now
+		end
+		return
+	end
 	if not two.activated then
 		if not over_threshold then return end
 		two.activated = true
@@ -1307,6 +1389,24 @@ function Gestures:feed_touch(input, now, ctx)
 		else
 			self:handle_locked(round, cur, added, removed_ids, moved_ids, now, actions)
 		end
+		return actions
+	end
+
+	if round.phase == "shot" then
+		if (#added > 0 and (#removed > 0 or round.shot.releasing)) or not video_ready(ctx) then
+			round.phase = "blocked"
+		else
+			self:update_shot(round, cur, count, now, actions)
+		end
+		return actions
+	end
+	-- Only a stationary, unclaimed video touch can become a screenshot.
+	-- Never repurpose a pinch, a frame step, or fingers left after a lift.
+	if count >= 3 and #removed == 0 and now - round.start_time <= SHOT_ARRIVAL
+		and (round.phase == "press" or (round.phase == "two_pending"
+			and round.two.tap_eligible and not round.two.removed_id))
+		and video_ready(round.ctx) and video_ready(ctx) then
+		self:update_shot(round, cur, count, now, actions)
 		return actions
 	end
 
