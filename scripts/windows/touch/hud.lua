@@ -451,14 +451,13 @@ function Hud:sync_thumbnail(force)
 	self.last_thumb_time = now
 	local data = self.preview
 	if not data then return end
-	local position = self:thumb_position(data)
-	if not position then
+	local x, y = self:thumb_position(data)
+	if not x or not y then
 		if self.thumb_owner or not self.thumb_cleared then
 			self:send_thumb_clear()
 		end
 		return
 	end
-	local x, y = position
 	local target = tonumber(data.target) or 0
 	local thumb_time = target
 	if self.deps.get_thumb_time then

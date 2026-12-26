@@ -533,28 +533,33 @@ function Instance:hit_test(x, y)
 	return nil
 end
 
-function Instance:seek_range_from_cache(ctx, duration)
+-- Only cache-dependent sources need these bounds. mpv may report unsorted,
+-- overlapping ranges. Never bridge a gap or snap to an unrelated range.
+local function cached_seek_bounds(time)
+	if not finite(time) then return end
 	local cache = mp.get_property_native("demuxer-cache-state")
-	if type(cache) ~= "table" then return end
-	local ranges = cache["seekable-ranges"]
-	if type(ranges) ~= "table" or #ranges == 0 then return end
-	local low, high = nil, nil
+	local ranges = type(cache) == "table" and cache["seekable-ranges"]
+	if type(ranges) ~= "table" then return end
+	local sorted = {}
 	for _, range in ipairs(ranges) do
 		if type(range) == "table" then
-			local start_r = tonumber(range["start"])
-			local end_r = tonumber(range["end"])
-			if finite(start_r) and finite(end_r) and end_r > start_r then
-				if not low or start_r < low then low = start_r end
-				if not high or end_r > high then high = end_r end
+			local low, high = tonumber(range.start), tonumber(range["end"])
+			if finite(low) and finite(high) and high > low then
+				sorted[#sorted + 1] = { low = low, high = high }
 			end
 		end
 	end
-	if not low or not high then return end
-	ctx.seek_low = clamp(0, low, duration)
-	ctx.seek_high = clamp(0, high, math.max(0, duration - 0.001))
-	if ctx.seek_high < ctx.seek_low then
-		ctx.seek_low, ctx.seek_high = nil, nil
+	table.sort(sorted, function(a, b) return a.low < b.low end)
+	local low, high
+	for _, range in ipairs(sorted) do
+		if not high or range.low > high then
+			if range.low > time then break end
+			low, high = range.low, range.high
+		else
+			high = math.max(high, range.high)
+		end
 	end
+	if high and time <= high then return low, high end
 end
 
 function Instance:capture_context(now)
@@ -569,7 +574,8 @@ function Instance:capture_context(now)
 		epoch = self.epoch,
 		time = mp.get_property_number("time-pos"),
 		duration = duration,
-		seekable = mp.get_property_native("seekable") ~= false,
+		seekable = mp.get_property_native("seekable") == true,
+		partial = mp.get_property_native("partially-seekable") == true,
 		is_idle = state.is_idle == true or mp.get_property_native("idle-active") == true,
 		is_video = state.is_video == true,
 		is_image = state.is_image == true,
@@ -592,8 +598,8 @@ function Instance:capture_context(now)
 		hit_test = function(x, y) return self:hit_test(x, y) end,
 	}
 	if ctx.time == nil then ctx.time = mp.get_property_number("playback-time") end
-	if ctx.duration and ctx.duration > 0 then
-		self:seek_range_from_cache(ctx, ctx.duration)
+	if ctx.seekable and ctx.partial then
+		ctx.seek_low, ctx.seek_high = cached_seek_bounds(ctx.time)
 	end
 	if not ctx.is_video then
 		local tracks = mp.get_property_native("track-list") or {}
@@ -946,7 +952,9 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 			self:debug("double tap center -> cycle pause")
 		elseif kind == "tap_seek" then
 			local seconds = tonumber(action.seconds) or 0
-			if seconds ~= 0 then
+			if finite(action.target) then
+				mp.commandv("no-osd", "seek", string.format("%.3f", action.target), "absolute+exact")
+			elseif seconds ~= 0 then
 				mp.commandv("no-osd", "seek", tostring(seconds), "relative+exact")
 				self:debug("double tap seek seconds=%s total=%s", tostring(seconds), tostring(action.total))
 			end
