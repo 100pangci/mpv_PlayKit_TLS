@@ -27,7 +27,9 @@ $ErrorActionPreference = 'Stop'
 $script:ProgId = 'mpv-playkit'
 $script:UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\mpv-playkit'
 
-$script:PackageRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$script:PackageRoot = [IO.Path]::GetFullPath(
+    (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+)
 # The GUI and its worker always register the folder containing mpv.exe.
 # Preserve explicit copy installs for existing unattended deployment scripts.
 if ($Silent -and $InstallDir) {

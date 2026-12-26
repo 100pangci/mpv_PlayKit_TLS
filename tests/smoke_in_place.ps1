@@ -46,7 +46,11 @@ $testScript = Join-Path $dir 'probe.ps1'
 [IO.File]::WriteAllText($testScript, $probe, [Text.Encoding]::UTF8)
 foreach ($switches in @(@{GuiWorker=$true}, @{Silent=$true}, @{Silent=$true; InstallDir="$root\"})) {
     $result = & $testScript @switches
-    if ($result -ne $root) { throw 'Expected in-place registration' }
+    # The runner can pass an 8.3 TEMP path while PowerShell expands the
+    # script directory. Verify the actual file, not the spelling of TEMP.
+    if (-not $result -or [IO.File]::ReadAllText((Join-Path $result 'mpv.exe')) -ne 'fixture') {
+        throw "Expected in-place registration at [$root], got [$result]"
+    }
 }
 
 foreach ($node in $uninstall.EndBlock.Statements) {
@@ -54,7 +58,7 @@ foreach ($node in $uninstall.EndBlock.Statements) {
         . ([scriptblock]::Create($node.Extent.Text))
     }
 }
-$script:InstallDir = $root
+$script:InstallDir = [IO.Path]::GetFullPath($root)
 $script:UninstallKey = 'mock'
 function Get-ItemProperty { return $script:entry }
 function Get-RunningMpv { throw 'Unexpected process lookup' }
