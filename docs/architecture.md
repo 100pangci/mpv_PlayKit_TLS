@@ -184,7 +184,15 @@ LICENSE_PROVENANCE.md
 除以 1080 计算倍率（1080p 为 100%），并观察 `display-width` / `display-height`，
 窗口拖到另一块显示器时重新计算。正数 `scale` 仍保持上游“OS DPI 因子 × 用户值”
 的语义。补丁锚点在上游更新后找不到时构建会明确失败；被打补丁的文件带有本项目
-名称与修改日期的说明，其余 uosc 文件保持上游原样。
+名称与修改日期的说明，Linux 包其余 uosc 文件保持上游原样。
+
+Windows 另见 `build/patch_uosc_touch.py`：在原缩放补丁之后应用 Windows 触控
+补丁，保存 `state.base_scale` 并乘上运行时 `playkit_touch_runtime.layout_scale`，
+向 `scripts/uosc/lib/playkit_touch/` 安装原创 `gestures.lua`、`adapter.lua`、
+`hud.lua`，并修补 `lib/cursor.lua`、`elements/Element.lua`、
+`elements/Elements.lua` 以共享触摸事件、显隐与鼠标恢复。Linux 产物不包含这些
+模块、标记、监听代码或 `playkit_touch.conf`；`build.verify` 会检查平台隔离。详见
+[docs/windows-touch.md](windows-touch.md)。
 
 ## input_plus
 

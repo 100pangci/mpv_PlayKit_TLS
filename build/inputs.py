@@ -16,6 +16,7 @@ INPUT_PATHS = (
     # though they are not copied into the package.  tests/ is deliberately not
     # included so test-only changes do not force a formal release.
     "build",
+    "scripts/windows",
     # The reusable build workflow selects the exact assemble/package commands
     # and arguments; editing it can change the archive without touching build/.
     ".github/workflows/build.yml",

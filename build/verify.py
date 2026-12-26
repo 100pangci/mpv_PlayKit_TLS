@@ -23,6 +23,12 @@ from .common import (
     sha256_file,
 )
 from .extract import DEFAULT_REMOVED_HOOKS, hook_is_removed
+from .patch_uosc_touch import (
+    TOUCH_FILES,
+    TOUCH_MARKER,
+    TOUCH_TAG,
+    UOSC_TOUCH_PATCHED_FILES,
+)
 from .shaders import load_shader_audit, shader_targets
 from .userstate import (
     USER_DATA_DIR,
@@ -90,7 +96,9 @@ WINDOWS_REQUIRED = [
     "installer/windows/umpv-register.cmd",
     "installer/windows/umpv-unregister.cmd",
     "installer/windows/mpv-playkit.ico",
+    *TOUCH_FILES,
 ]
+LINUX_FORBIDDEN_TOUCH = list(TOUCH_FILES)
 LINUX_REQUIRED = [
     "mpv/AppRun",
     "mpv-playkit",
@@ -518,6 +526,27 @@ def check_stage(stage: Path, platform: str, version: str | None) -> None:
     if not re.search(r"^scale=0\s*$", uosc_conf, re.MULTILINE):
         fail("uosc.conf must enable the automatic UI scale (scale=0)")
 
+    if platform == "windows-x64":
+        for relative in UOSC_TOUCH_PATCHED_FILES:
+            text = (stage / relative).read_text(encoding="utf-8")
+            if TOUCH_TAG not in text:
+                fail(f"Windows touch patch marker missing in {relative}")
+        if "state.base_scale" not in uosc_main or "playkit_touch_runtime" not in uosc_main:
+            fail("Windows uosc main.lua is missing the touch layout scale integration")
+        for relative in TOUCH_FILES:
+            if not (stage / relative).is_file():
+                fail(f"missing Windows touch file: {relative}")
+    elif platform == "linux-x64":
+        for relative in LINUX_FORBIDDEN_TOUCH:
+            if (stage / relative).exists():
+                fail(f"Linux package must not contain Windows touch file: {relative}")
+        for relative in UOSC_TOUCH_PATCHED_FILES:
+            text = (stage / relative).read_text(encoding="utf-8")
+            if TOUCH_MARKER in text or "playkit_touch" in text:
+                fail(f"Linux package must not contain Windows touch code: {relative}")
+        if "state.base_scale" in uosc_main or "playkit_touch_runtime" in uosc_main:
+            fail("Linux uosc main.lua must keep the original UI-scale patch only")
+
     manifest = read_json(stage / "manifest.json")
     if version and manifest.get("playkit_version") != version:
         fail(f"manifest version mismatch: {manifest.get('playkit_version')} != {version}")
@@ -617,6 +646,15 @@ def check_archive(asset: Path, version: str, platform: str) -> None:
     required = list(REQUIRED)
     required.extend(WINDOWS_REQUIRED if platform == "windows-x64" else LINUX_REQUIRED)
     required.extend(sorted(allowed_shaders))
+    if platform == "windows-x64":
+        for item in TOUCH_FILES:
+            if item not in relative and item + "/" not in relative:
+                fail(f"archive missing required Windows touch member: {item}")
+    elif platform == "linux-x64":
+        forbidden = {item.rstrip("/") for item in relative}
+        for item in LINUX_FORBIDDEN_TOUCH:
+            if item in forbidden:
+                fail(f"Linux archive must not contain Windows touch member: {item}")
     for item in required:
         if item not in relative and item + "/" not in relative:
             fail(f"archive missing required member: {item}")

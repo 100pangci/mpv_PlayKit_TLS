@@ -223,10 +223,15 @@ application/octet-stream`，公开仓库和私有仓库都能工作。仓库公�
 
 - uosc 从上游 `uosc.zip` 获取。当前锁定版本为 5.13.0，其控件名使用
   `play-pause`，缩略图消息固定发给名为 `thumbfast` 的脚本。
-- 构建阶段 `build/patch_uosc.py` 只修改
+- 构建阶段 `build/patch_uosc.py` 修改
   `portable_config/scripts/uosc/main.lua`，加入 `scale=0` 自动 UI 缩放并观察
-  显示器尺寸变化；补丁带有明确修改说明，上游锚点变化时构建失败。其余 uosc
-  文件保持上游版本。
+  显示器尺寸变化；补丁带有明确修改说明，上游锚点变化时构建失败。该通用补丁
+  两个平台都会应用。
+- Windows x64 另在 `build/patch_uosc_touch.py` 中安装原创触控模块到
+  `lib/playkit_touch/`，并对 `main.lua`、`lib/cursor.lua`、
+  `elements/Element.lua`、`elements/Elements.lua` 应用带独立版本标记的
+  `playkit-touch v1` 补丁；Linux 产物没有这些文件、标记、监听器或配置，仍只
+  应用通用缩放补丁。详见 [windows-touch.md](windows-touch.md)。
 - 构建时只保留当前平台的 `scripts/uosc/bin/ziggy-*`，删除其他平台 helper。
 - uosc 菜单通过 `input.conf` 末尾带 `#!` 的注释配置；这项菜单定制本身不需要
   修改 uosc 源码。

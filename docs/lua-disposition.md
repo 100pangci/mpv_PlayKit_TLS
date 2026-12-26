@@ -75,14 +75,21 @@ PowerShell、Python 或其他外部解释器；AB 并轨只使用 mpv 的
 - 基线包含 25 个 uosc Lua 文件，其中 16 个与上游逐字节一致，9 个被修改；这 9 个
   修改版的许可证状态无法逐文件确认。
 - 本仓库不导入这些修改版，而是从 `tomasklaen/uosc` 的官方 Release 下载
-  `uosc.zip`。除 `portable_config/scripts/uosc/main.lua` 外，其余文件保持上游
-  版本。uosc 自带的 `lib/fzy.lua`（MIT）和 `lib/utils.lua` 中的 MPL-2.0 片段
-  保留原文件头，完整许可证文本随包提供。
+  `uosc.zip`。Linux 包除 `portable_config/scripts/uosc/main.lua` 外其余文件保持
+  上游版本；Windows 包另修改 `lib/cursor.lua`、`elements/Element.lua`、
+  `elements/Elements.lua`，并在 `lib/playkit_touch/` 安装本项目原创的
+  `gestures.lua`、`adapter.lua`、`hud.lua`。uosc 自带的 `lib/fzy.lua`（MIT）和
+  `lib/utils.lua` 中的 MPL-2.0 片段保留原文件头，完整许可证文本随包提供。
 - 构建阶段由 `build/patch_uosc.py` 对 `main.lua` 应用一处 PlayKit 补丁：新增
   `scale=0` 自动 UI 缩放，并在窗口移动到不同显示器时重新计算。修改文件带有
   明确的修改说明（含日期）；若上游锚点变化，构建会失败而不是静默跳过。
-- 除该补丁外，本项目只通过 `input.conf` 的 `#!` 菜单注释、
-  `script-opts/uosc.conf` 和 `thumbfast.lua` 做配置层/协议层定制。
+- Windows 构建随后由 `build/patch_uosc_touch.py` 应用带独立版本标记的
+  `playkit-touch v1` 补丁（仅 Windows；Linux 产物不含模块、标记或配置）。补丁
+  锚点缺失、重复或部分应用时同样明确失败，详见
+  [windows-touch.md](windows-touch.md)。
+- 除这些补丁外，本项目只通过 `input.conf` 的 `#!` 菜单注释、
+  `script-opts/uosc.conf`、`script-opts/playkit_touch.conf`（仅 Windows）和
+  `thumbfast.lua` 做配置层/协议层定制。
 
 ## 其他基线内容
 

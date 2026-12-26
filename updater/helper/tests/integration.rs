@@ -91,6 +91,10 @@ fn managed_configs(new_version: bool) -> BTreeMap<String, String> {
         "script-opts/update-check.conf".to_string(),
         "enabled=no\n".to_string(),
     );
+    files.insert(
+        "script-opts/playkit_touch.conf".to_string(),
+        "enabled=yes\ntouch_scale=1.4\npreview=yes\n".to_string(),
+    );
     files
 }
 
@@ -759,6 +763,47 @@ fn schema_two_manual_patch_inserts_a_uosc_menu_item() {
     .unwrap();
     let input = fs::read_to_string(root.join("portable_config/input.conf")).unwrap();
     assert_eq!(input.matches("工具 > 刷新订阅").count(), 1, "{input}");
+}
+
+#[test]
+fn manual_patch_reapplies_playkit_touch_options() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("playkit");
+    fs::create_dir(&root).unwrap();
+    setup_old_install(&root);
+    let patch = root.join("portable_config/user/patches/v2/script-opts/playkit_touch.conf.patch");
+    write_file(
+        &patch,
+        "schema=2\ntarget=script-opts/playkit_touch.conf\n\n[global]\ntouch_scale=1.6\npreview=no\n",
+    );
+    let release = make_release(&dir.path().join("release"), NEW_VERSION);
+
+    install(&install_options(&root, &release, UnmanagedPolicy::Capture)).unwrap();
+    let touch_conf =
+        fs::read_to_string(root.join("portable_config/script-opts/playkit_touch.conf")).unwrap();
+    assert!(touch_conf.contains("enabled=yes"), "{touch_conf}");
+    assert!(touch_conf.contains("touch_scale=1.6"), "{touch_conf}");
+    assert!(touch_conf.contains("preview=no"), "{touch_conf}");
+    assert!(patch.is_file());
+
+    // Repair applies the same user patch idempotently without adding a second
+    // copy of any key.
+    playkit_updater::update::repair(&playkit_updater::update::RepairOptions {
+        root: root.clone(),
+        assume_official: false,
+        if_needed: false,
+        report_status: false,
+        quiet: true,
+    })
+    .unwrap();
+    let touch_conf =
+        fs::read_to_string(root.join("portable_config/script-opts/playkit_touch.conf")).unwrap();
+    assert_eq!(
+        touch_conf.matches("touch_scale=").count(),
+        1,
+        "{touch_conf}"
+    );
+    assert_eq!(touch_conf.matches("preview=no").count(), 1, "{touch_conf}");
 }
 
 #[test]

@@ -43,6 +43,7 @@ from .helper import (
 )
 from .inputs import compute_inputs_hash
 from .patch_uosc import patch_uosc
+from .patch_uosc_touch import TOUCH_FILES, install_touch_modules, patch_uosc_touch
 from .shaders import shader_targets
 from .userstate import write_inventory, write_package_state
 
@@ -493,6 +494,7 @@ def verify_stage_minimum(stage: Path, platform: str) -> None:
                 stage / "installer" / "windows" / "umpv-register.cmd",
                 stage / "installer" / "windows" / "umpv-unregister.cmd",
                 stage / "installer" / "windows" / "mpv-playkit.ico",
+                *(stage / target for target in TOUCH_FILES),
             ]
         )
     elif platform == "linux-x64":
@@ -603,6 +605,13 @@ def main(argv: list[str] | None = None) -> int:
     # uosc is fetched from upstream; the build applies our small automatic
     # UI-scale patch to main.lua (see build/patch_uosc.py and THIRD_PARTY.md).
     patch_uosc(stage)
+
+    # Windows-only native touch integration: install the original modules
+    # inside uosc/lib and patch uosc's touch/mouse bridge.  Linux products do
+    # not receive these files, listeners, markers or configuration.
+    if args.platform == "windows-x64":
+        install_touch_modules(stage)
+        patch_uosc_touch(stage)
 
     if args.platform == "linux-x64":
         launcher = stage / "mpv-playkit"

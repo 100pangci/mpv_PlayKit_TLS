@@ -18,7 +18,14 @@ FATAL_PATTERNS = re.compile(
 )
 
 
-def run_test(command: list[str | Path], *, cwd: Path, timeout: int, env: dict[str, str] | None = None) -> str:
+def run_test(
+    command: list[str | Path],
+    *,
+    cwd: Path,
+    timeout: int,
+    env: dict[str, str] | None = None,
+    required_output: str | None = None,
+) -> str:
     log("smoke: " + " ".join(str(part) for part in command))
     process = subprocess.run(
         [str(part) for part in command],
@@ -36,7 +43,119 @@ def run_test(command: list[str | Path], *, cwd: Path, timeout: int, env: dict[st
     match = FATAL_PATTERNS.search(output)
     if match:
         fail(f"smoke output contains a fatal-looking message ({match.group(0)}):\n{output[-8000:]}")
+    if required_output and required_output not in output:
+        fail(
+            f"smoke command did not print required success marker {required_output!r}:\n"
+            f"{output[-8000:]}"
+        )
     return output
+
+
+def write_window_video(path: Path) -> None:
+    """Write a small seekable Y4M clip with real duration for windowed smoke."""
+    width, height = 160, 90
+    frames = []
+    for index in range(90):
+        y = 40 + (index % 6) * 30
+        frame = (
+            b"FRAME\n"
+            + bytes([y]) * (width * height)
+            + bytes([128]) * ((width // 2) * (height // 2))
+            + bytes([128]) * ((width // 2) * (height // 2))
+        )
+        frames.append(frame)
+    header = f"YUV4MPEG2 W{width} H{height} F30:1 Ip A1:1 C420jpeg\n".encode("ascii")
+    path.write_bytes(header + b"".join(frames))
+
+
+def smoke_touch(
+    player: list[str | Path],
+    *,
+    stage: Path,
+    platform: str,
+    home: Path,
+    timeout: int,
+    env: dict[str, str],
+) -> None:
+    if platform != "windows-x64":
+        return
+    mpv = stage / "mpv.exe"
+    module_dir = stage / "portable_config" / "scripts" / "uosc" / "lib" / "playkit_touch"
+    if not module_dir.is_dir():
+        fail(f"Windows touch module directory missing: {module_dir}")
+
+    # 1. Drive the production packaged Lua modules with the fake clock/mpv
+    # environment inside the real packaged mpv Lua runtime.
+    replay_env = {
+        **env,
+        "PLAYKIT_TEST_ROOT": str(ROOT),
+        "PLAYKIT_TOUCH_MODULE_DIR": str(module_dir),
+    }
+    replay = run_test(
+        [
+            mpv, "--no-config", "--vo=null", "--no-audio", "--force-window=no",
+            "--load-scripts=no", "--idle=yes",
+            f"--script={ROOT / 'tests' / 'lua' / 'test_touch.lua'}",
+            "--msg-level=all=info",
+        ],
+        cwd=stage, timeout=timeout, env=replay_env,
+        required_output="touch Lua tests passed",
+    )
+    marker_line = next(
+        (line for line in replay.splitlines() if "touch Lua tests passed" in line),
+        "touch Lua replay ok",
+    )
+    log(marker_line)
+
+    real_config_options = [
+        "--no-save-position-on-quit",
+        "--script-opts-append=update-check-enabled=no",
+        f"--script-opts-append=save_global_props-file={home / 'saved-props.json'}",
+        f"--script-opts-append=thumbfast-cache_dir={home / 'thumbfast'}",
+        "--script-opts-append=SimpleHistory-log_path=/:var%HOME%",
+        "--script-opts-append=SimpleBookmark-log_path=/:var%HOME%",
+        f"--watch-later-dir={home / 'watch_later'}",
+        f"--icc-cache-dir={home / 'icc'}",
+        f"--gpu-shader-cache-dir={home / 'shader'}",
+    ]
+
+    # 2. Real packaged uosc + adapter load in the packaged mpv; verify runtime
+    # input option initialization/readback, disable/enable fallback and no
+    # Lua errors.
+    output = run_test(
+        [
+            mpv, f"--config-dir={stage / 'portable_config'}",
+            "--vo=null", "--ao=null", "--force-window=no", "--idle=yes",
+            *real_config_options,
+            f"--script={ROOT / 'tests' / 'lua' / 'smoke_touch_runtime.lua'}",
+            "--msg-level=all=info",
+        ],
+        cwd=stage, timeout=timeout, env=env,
+        required_output="TOUCH_RUNTIME_SMOKE_OK",
+    )
+    log("touch runtime uosc smoke ok")
+    if "TOUCH_RUNTIME_SMOKE_FAIL" in output:
+        fail(f"touch runtime smoke reported failure:\n{output[-4000:]}")
+
+    # 3. Real Windows window + seekable video: confirms OSD dimensions,
+    # windowed native-touch option readback, seek and adapter status.
+    sample = home / "window-touch-test.y4m"
+    write_window_video(sample)
+    output = run_test(
+        [
+            mpv, f"--config-dir={stage / 'portable_config'}",
+            "--vo=gpu-next", "--no-audio", "--force-window=yes",
+            "--keep-open=yes", *real_config_options,
+            f"--script={ROOT / 'tests' / 'lua' / 'smoke_touch_window.lua'}",
+            "--msg-level=all=info",
+            sample,
+        ],
+        cwd=stage, timeout=timeout, env=env,
+        required_output="TOUCH_WINDOW_SMOKE_OK",
+    )
+    log("touch real-window video smoke ok")
+    if "TOUCH_WINDOW_SMOKE_FAIL" in output:
+        fail(f"touch window smoke reported failure:\n{output[-4000:]}")
 
 
 def smoke_thumbnail(
@@ -174,6 +293,13 @@ def main(argv: list[str] | None = None) -> int:
             cwd=stage, timeout=args.timeout, env=env,
         )
         smoke_thumbnail(player, stage=stage, home=home, timeout=args.timeout, env=env)
+        smoke_touch(player, stage=stage, platform=args.platform, home=home, timeout=args.timeout, env=env)
+        if args.platform == "linux-x64":
+            portable = stage / "portable_config"
+            if (portable / "scripts" / "uosc" / "lib" / "playkit_touch").exists():
+                fail("Linux package must not contain the Windows touch module directory")
+            if (portable / "script-opts" / "playkit_touch.conf").exists():
+                fail("Linux package must not contain playkit_touch.conf")
 
         ytdlp_version = run_test([ytdlp, "--version"], cwd=stage, timeout=args.timeout, env=env)
         log(f"yt-dlp {ytdlp_version.strip().splitlines()[0] if ytdlp_version.strip() else '--version ok'}")

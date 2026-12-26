@@ -19,9 +19,10 @@ profiles、截图、yt-dlp 在线播放和播放器内更新检测。所有历�
 
 - mpv（Windows: shinchiro 构建；Linux: pkgforge-dev AppImage）
 - yt-dlp
-- uosc（构建时仅对 `main.lua` 应用自动 UI 缩放补丁，其余文件保持上游）与
+- uosc（Linux 构建时仅对 `main.lua` 应用自动 UI 缩放补丁；Windows 额外安装原创触控模块，并在构建时对 `main.lua`、`lib/cursor.lua`、`elements/Element.lua`、`elements/Elements.lua` 应用 Windows 触控补丁，其余文件保持上游）与
   LXGW WenKai Mono Lite 字体
 - 播放器配置、profiles、按键菜单与原创本地脚本
+- Windows 原生触控：掌机/触屏上第一指即预览横滑进度，支持触控控件/菜单、双击、长按临时倍速、双指缩放平移与触控锁，真实鼠标/触控板输入自动恢复桌面交互；Linux 产物完全不包含（见 [docs/windows-touch.md](docs/windows-touch.md)）
 - 构建时从真正上游下载并校验的 GLSL 着色器：Anime4K v4/GAN、ACNet/ARNet、
   ArtCNN、CuNNy、AiUpscale、NNEDI3/RAVU、CfL、JointBilateral、PixelClipper、
   AN3223 nlmeans/guided/hdeband、Adaptive sharpen、FSRCNNX（代码与模型/数据
@@ -94,6 +95,24 @@ BSD-2-Clause；完整许可证文本随包放在 `licenses/eisa01-mpv-scripts/LI
 <a name="guide-3"></a>
 
 ## 播放增强
+
+### Windows 原生触控
+
+Windows x64 包默认启用原生触控（Linux 不包含任何触控模块、监听器或配置）。
+模块位于 `portable_config/scripts/uosc/lib/playkit_touch/`，在 uosc 的 Lua 环境内
+与真实控件区域共享一次触摸事件：控制栏隐藏时从画面中央、上下或黑边第一下滑动
+即可预览并精确跳转；单击画面显示适合手指的 uosc 控件（约 3 秒无操作自动隐藏），
+可直接拖时间轴、点按钮、浏览菜单；支持左右三分之一双击快退/快进 10 秒（连续
+三/四击累计 20/30 秒）、中央双击暂停、单指长按 2× 临时倍速、左右半屏竖滑亮度/
+音量、双指捏合缩放与平移、双指双击复位和触控锁。真实鼠标/触控板移动、按键或
+滚轮会自动恢复原鼠标布局与绑定，原 `osc=no`、`MBTN_LEFT ignore`、双击全屏、右键
+菜单、Alt+鼠标定位/拖窗、悬停缩略图、键盘和手柄保持不变。
+
+配置在 `portable_config/script-opts/playkit_touch.conf`，总开关为
+`enabled=yes/no`（修改后重启；`enabled=no` 回到原有输入路径）；用户偏好可放到
+`portable_config/user/patches/v2/script-opts/playkit_touch.conf.patch`。调试模式
+`debug=yes` 仅对本次运行生效，不记录媒体路径或 URL。完整配置、调试命令、测试与
+联想拯救者掌机真机验收/回退清单见 [docs/windows-touch.md](docs/windows-touch.md)。
 
 ### 播放历史与书签
 
