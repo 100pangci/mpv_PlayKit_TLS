@@ -190,13 +190,15 @@ playkit-updater --version
 ## schema 1/2 兼容
 
 schema 2 增加行操作，但 helper 1.0.0 只认识 schema 1。为了让旧安装能先升级到
-包含新 helper 的版本，这一版 Release 仍然声明：
+包含新 helper 的版本，[组装脚本](../build/assemble.py) 仍在清单中写入以下字段。示例只保留 `updater` 对象。
 
 ```json
-"updater": {
-  "protocol": 1,
-  "min_helper_version": "1.0.0",
-  "patch_schema": 1
+{
+  "updater": {
+    "protocol": 1,
+    "min_helper_version": "1.0.0",
+    "patch_schema": 1
+  }
 }
 ```
 
@@ -243,8 +245,7 @@ python -m build.helper --platform linux-x64
 Cargo 测试同时覆盖 `updater/helper/tests/` 下的更新器集成测试与
 `tests/umpv.rs` 中的启动器集成测试。
 
-`build.assemble` 通过 `--helper` 接收构建好的更新器二进制并放进安装目录根部的
-`updater/`，通过 `--umpv` 接收启动器二进制并放在安装目录根部；`build.verify`
+`build.assemble` 默认读取 `dist/updater/<平台>/` 中的两个程序，可分别用 `--helper` 和 `--umpv` 指定其他路径。更新器放在安装目录的 `updater/` 下，启动器放在安装目录根部。`build.verify`
 校验两者的版本、大小、SHA-256 和 Linux 可执行位。CI 在
 Ubuntu 与 Windows 上运行 `cargo test`、`cargo fmt --check` 和
 `cargo clippy -D warnings`，然后为两个平台交叉构建（Windows MSVC 静态 CRT，
