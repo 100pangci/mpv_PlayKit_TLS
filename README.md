@@ -137,11 +137,14 @@ Windows 11 可能优先识别系统三指和四指手势。轻点画面调出控
 | `Ctrl+B` | 为当前位置添加书签 |
 | `Alt+B` | 添加文件书签（不带时间点） |
 | `B` | 打开书签列表 |
+| `K` | 打开已分配快捷键的书签列表 |
 | `Ctrl+Alt+1` | 打开“收藏”书签分组 |
 
-如果快捷键被其他程序占用，也可以从「导航 → 切换历史隐私模式」操作。
+如果快捷键被其他程序占用，可在 uosc 的「导航 → 切换历史隐私模式」或原生菜单的「历史与书签 → 切换历史隐私模式」操作。
 屏幕显示 `Incognito Mode Enabled` 代表已开启，`Disabled` 代表已关闭。
 此开关只控制 SimpleHistory 的播放历史，手动书签和 mpv 的断点续播独立保存。
+
+迁移或备份时先退出播放器，再复制 `portable_config/user/data/` 下的 `mpvHistory.log`（历史）和 `mpvBookmark.log`（书签）。排查按键冲突时，`Ctrl+Shift+I` 的绑定见 [input.conf](config/common/input.conf)，`Ctrl+Alt+I` 见 [SimpleHistory.conf](config/common/script-opts/SimpleHistory.conf)。
 
 历史的自动恢复已关闭（`resume_option=none`），默认仍由 mpv 的 `watch_later`
 恢复进度，避免重复恢复；需要从历史恢复时使用上表的手动命令。书签加载也不会
@@ -305,7 +308,6 @@ python -m build.assemble \
   --lock sources.lock.json \
   --work .work \
   --out dist/stage/windows-x64 \
-  --helper dist/updater/windows-x64/playkit-updater.exe \
   --repository 100pangci/mpv_PlayKit_TLS
 
 # 4. 冒烟测试、打包、校验
@@ -315,7 +317,7 @@ python -m build.verify --stage dist/stage/windows-x64 --platform windows-x64 --v
 python -m build.verify --asset dist/mpv-PlayKit-2026.11-windows-x64.zip --platform windows-x64 --version 2026.11
 ```
 
-Linux 构建把 `windows-x64` 换成 `linux-x64`，产物是 `.tar.gz`。PowerShell 中把
+`build.assemble` 默认从 `dist/updater/<平台>/` 取出更新器和 `umpv`。自定义输出目录时，用 `--helper` 和 `--umpv` 指定两个实际文件。Linux 构建把 `windows-x64` 换成 `linux-x64`，最后一条命令中的 `.zip` 换成 `.tar.gz`。PowerShell 中把
 续行的 `\` 换成反引号，并按需设置：
 
 ```powershell
@@ -330,8 +332,7 @@ Ubuntu runner。
 
 - 自动：`Monthly update` 工作流按 cron 运行。
 - 手动强制发布：`Actions` → `Monthly update` → `Run workflow`，勾选 `force`。
-- 只构建不发布：运行 `Build` 工作流，产物在 Actions 运行结束后通过缓存保留，
-  可在运行日志中查看构建结果。
+- 只构建不发布：运行 [Build](.github/workflows/build.yml)，在日志中查看双平台构建和校验结果。工作流将 `dist/out` 存入 Actions 缓存供发布流程使用，运行页没有可直接下载的播放器附件。
 - 固定到新的上游版本：运行 `build.resolve` 生成新的 `sources.lock.json` 并提交；
   下一次检查会因 lock/inputs 变化触发构建。
 

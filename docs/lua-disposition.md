@@ -41,8 +41,9 @@ VapourSynth 与 AI 滤镜不进入本发行版；少量许可证、来源明确�
 `SimpleHistory.lua` / `SimpleBookmark.lua`（BSD-2-Clause）。两者由
 `manifests/scripts.yml` 固定到完整 commit，构建时下载并由 `sources.lock.json`
 校验 SHA-256；包内同时提供上游许可证文本。PlayKit 只通过
-`script-opts/SimpleHistory.conf` 与 `SimpleBookmark.conf` 覆盖数据路径和按键，
-不修改上游脚本。其日志写入 `portable_config/user/data/`，由更新器保留。
+[SimpleHistory.conf](../config/common/script-opts/SimpleHistory.conf) 和 [SimpleBookmark.conf](../config/common/script-opts/SimpleBookmark.conf) 调整日志路径、快捷键和列表样式。历史与书签分别使用 `portable_config/user/data/mpvHistory.log` 和 `portable_config/user/data/mpvBookmark.log`，由更新器保留。
+
+历史隐私模式有两条按键路径。`Ctrl+Shift+I` 在 [input.conf](../config/common/input.conf) 中调用 `SimpleHistory/history-incognito-mode`，`Ctrl+Alt+I` 由脚本选项绑定。更新上游后，[冒烟测试](../tests/lua/smoke_history.lua) 会在隔离目录中播放样本，依次触发两个按键和脚本绑定，检查记录是否移除、恢复、再移除。通过标记为 `HISTORY_PRIVACY_OK`，仅看到屏幕提示不足以判断日志是否写入。
 
 动态裁切同样不复制基线代码，而是使用上游
 [Ashyni/mpv-scripts](https://github.com/Ashyni/mpv-scripts) 的
