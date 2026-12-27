@@ -190,13 +190,15 @@ playkit-updater --version
 ## schema 1/2 兼容
 
 schema 2 增加行操作，但 helper 1.0.0 只认识 schema 1。为了让旧安装能先升级到
-包含新 helper 的版本，这一版 Release 仍然声明：
+包含新 helper 的版本，[组装脚本](../build/assemble.py) 仍在清单中写入以下字段。示例只保留 `updater` 对象。
 
 ```json
-"updater": {
-  "protocol": 1,
-  "min_helper_version": "1.0.0",
-  "patch_schema": 1
+{
+  "updater": {
+    "protocol": 1,
+    "min_helper_version": "1.0.0",
+    "patch_schema": 1
+  }
 }
 ```
 
