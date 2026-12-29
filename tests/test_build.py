@@ -3199,6 +3199,20 @@ class WorkflowTests(unittest.TestCase):
     def _runs(self, job: dict) -> str:
         return "\n".join(str(step.get("run", "")) for step in job.get("steps") or [])
 
+    def test_platform_language_regressions_are_required(self) -> None:
+        jobs = self._workflow("build.yml")["jobs"]
+        for version in ("5.3", "5.4"):
+            self.assertIn(f"lua{version} tests/lua/test_inspector.lua", self._runs(jobs["tests"]))
+        windows = self._runs(jobs["windows-x64"])
+        for suite in ("test_build.InstallerTests", "test_update_languages.NativeLanguageTests",
+                      "test_installer_languages.InstallerLanguageTests"):
+            self.assertIn(suite, windows)
+        for platform in ("windows-x64", "linux-x64"):
+            commands = self._runs(jobs[platform])
+            required = commands.index("python tests/run_required.py test_player_languages")
+            self.assertLess(commands.index("python -m build.assemble"), required)
+            self.assertLess(required, commands.index("python -m build.smoke"))
+
     def test_every_remote_action_is_pinned_to_a_full_commit(self) -> None:
         pattern = re.compile(
             r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$"

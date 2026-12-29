@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path, PurePosixPath
@@ -15,6 +16,22 @@ ARCHIVE_PREFIX = "mpv-PlayKit-2026.11-windows-x64/"
 
 
 class UserDataPathContractTests(unittest.TestCase):
+    def test_bookmark_and_privacy_instructions_match_the_bindings(self):
+        options = self._options("SimpleBookmark.conf")
+        self.assertEqual(json.loads(options["groups_list_and_keybind"]), [["收藏", "ctrl+alt+1"]])
+        bindings = dict(json.loads(options["open_list_keybind"]))
+        self.assertEqual((bindings["B"], bindings["K"]), ("all", "keybinds"))
+        self.assertNotIn("ctrl+alt+1", bindings)
+        common = ROOT / "config/common"
+        command = "script-binding SimpleHistory/history-incognito-mode"
+        for menu in ("input.conf", "menu.conf"):
+            self.assertIn(command, (common / menu).read_text(encoding="utf-8"))
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertRegex(readme, r"Ctrl\+Alt\+1.*当前.*加入.*收藏")
+        rows = json.loads((common / "playkit/history.json").read_text(encoding="utf-8"))
+        for text in rows["privacy_on"] + rows["privacy_off"]:
+            self.assertIn(text, readme)
+
     def _options(self, name: str) -> dict[str, str]:
         path = ROOT / "config" / "common" / "script-opts" / name
         result: dict[str, str] = {}

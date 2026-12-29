@@ -90,9 +90,10 @@ Release、不启动 helper。`install_enabled=no` 可以只关闭安装，保留
 升级和回滚都会同步当前的 `saved-props.json`、`update-check-state.json`、
 `watch_later/`、`_cache/watch_later/`、`_cache/command_history.txt`。
 回滚时同步这些路径中的删除操作，已清除的属性和续播记录不会恢复。
-用户层的历史、书签、界面语言偏好、截图和连拍记录按文件合并，同名文件以当前版本为准。
-手动选择「跟随系统」时，`user/data/language.txt` 中保存的是 `auto`，回滚时
-可覆盖旧版本的固定语言。此文件不计入用户配置指纹，切换语言不会触发配置修复。
+用户层的历史、书签、截图和连拍记录按文件合并，同名文件以当前版本为准。
+在 `user/data/` 中，仅 `language.txt` 同步删除状态。菜单保存 `auto` 和手动删除文件
+都能在升级、修复与回滚后保持跟随系统。读取失败时中止迁移。此文件不计入用户
+配置指纹，切换语言不会触发配置修复或自动重启。
 升级时其余 `_cache/` 缓存丢弃。
 包内 `user/README.md` 等空目录占位文件不会被复制进
 用户层覆盖用户已有文件。

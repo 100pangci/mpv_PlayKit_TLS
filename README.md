@@ -141,8 +141,8 @@ Windows 11 可能优先识别系统三指和四指手势。轻点画面调出控
 
 播放历史与书签使用上游 [Eisa01/mpv-scripts](https://github.com/Eisa01/mpv-scripts)
 的 `SimpleHistory` 与 `SimpleBookmark`（BSD-2-Clause）。两者在构建时按
-`sources.lock.json` 固定的提交下载并校验 SHA-256，不复制进本仓库；PlayKit 只
-提供 `config/common/script-opts/` 下的选项覆盖。数据写入
+`sources.lock.json` 固定的提交下载并校验 SHA-256。PlayKit 提供选项覆盖和
+[界面翻译补丁](docs/history-i18n.md)，这两个脚本只在人工审核后升级。数据写入
 `portable_config/user/data/`，自动更新和回滚都会保留。
 
 | 按键 | 功能 |
@@ -155,11 +155,21 @@ Windows 11 可能优先识别系统三指和四指手势。轻点画面调出控
 | `Alt+B` | 添加文件书签（不带时间点） |
 | `B` | 打开书签列表 |
 | `K` | 打开已分配快捷键的书签列表 |
-| `Ctrl+Alt+1` | 打开“收藏”书签分组 |
+| `Ctrl+Alt+1` | 在书签列表中把当前选中的条目加入「收藏」 |
+
+按 `B` 打开书签列表，用上下方向键选中条目，再按 `Ctrl+Alt+1`。收藏的条目旁会显示
+分组名。查看时可按左右方向键切换到「已分组」筛选，空筛选会跳过。默认只设有「收藏」
+一个分组，`K` 仍只列出已分配快捷键的书签，`Ctrl+1` 至 `Ctrl+9` 仍控制着色器。
 
 如果快捷键被其他程序占用，可在 uosc 的「导航 → 切换历史隐私模式」或原生菜单的「历史与书签 → 切换历史隐私模式」操作。
-屏幕显示 `Incognito Mode Enabled` 代表已开启，`Disabled` 代表已关闭。
-此开关只控制 SimpleHistory 的播放历史，手动书签和 mpv 的断点续播独立保存。
+开启会移除当前自动记录，关闭会恢复记录。手动书签和 mpv 的断点续播独立保存。
+
+| 界面 | 开启提示 | 关闭提示 |
+| --- | --- | --- |
+| 简体中文 | 已开启历史隐私模式 | 已关闭历史隐私模式 |
+| 繁體中文 | 已開啟播放記錄隱私模式 | 已關閉播放記錄隱私模式 |
+| English | History privacy mode on | History privacy mode off |
+| 日本語 | 履歴のプライバシーモードをオンにしました | 履歴のプライバシーモードをオフにしました |
 
 迁移或备份时先退出播放器，再复制 `portable_config/user/data/` 下的 `mpvHistory.log`（历史）和 `mpvBookmark.log`（书签）。排查按键冲突时，`Ctrl+Shift+I` 的绑定见 [input.conf](config/common/input.conf)，`Ctrl+Alt+I` 见 [SimpleHistory.conf](config/common/script-opts/SimpleHistory.conf)。
 

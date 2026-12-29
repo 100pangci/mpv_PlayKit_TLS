@@ -84,9 +84,11 @@ def smoke_languages(
         "--idle=yes", "--pause", "--keep-open=yes", "--msg-level=all=info",
     ]
     runtime = {**env, "PLAYKIT_TEST_CONFIG": str(cfg), "PLAYKIT_TEST_ROOT": str(ROOT)}
-    for test, marker in (("test_language", "LOCALE_OK"), ("test_local_ui", "LOCAL_UI_SMOKE_OK")):
+    for test, marker in (("test_language", "LOCALE_OK"), ("test_local_ui", "LOCAL_UI_SMOKE_OK"),
+                         ("test_inspector", "INSPECTOR_OK")):
         run_test([*isolated, "--load-scripts=no", f"--script={tests / (test + '.lua')}"],
                  cwd=home, env=runtime, timeout=timeout, required_output=marker)
+        log(marker)
 
     first, second = home / "工具.y4m", home / "播放.y4m"
     write_window_video(first)
@@ -136,6 +138,40 @@ def smoke_languages(
     exercise("", "system", "auto")
     if preference.read_text(encoding="utf-8").strip() != "auto":
         fail("restoring automatic mode failed")
+    preference.unlink()
+    exercise("", "system", "auto")
+    if preference.exists():
+        fail("automatic detection recreated a deleted preference")
+
+
+def smoke_history(player, *, stage: Path, home: Path, env: dict[str, str],
+                  options: list[str], timeout: int) -> None:
+    cfg = home / "history-config"
+    shutil.copytree(stage / "portable_config", cfg)
+    tests = ROOT / "tests/lua"
+    probe = (tests / "smoke_history_probe.lua").read_bytes()
+    for name in ("SimpleHistory.lua", "SimpleBookmark.lua"):
+        with (cfg / "scripts" / name).open("ab") as script:
+            script.write(b"\n" + probe)
+    for code in ("en", "zh-Hans", "zh-Hant", "ja"):
+        isolated = home / ("history-" + code)
+        isolated.mkdir()
+        video = isolated / "privacy.y4m"
+        write_window_video(video)
+        marker = f"HISTORY_PRIVACY_OK {code}"
+        run_test(
+            [*player, f"--config-dir={cfg}", *(opt for opt in options if not opt.startswith("--frames=")),
+             "--pause", "--keep-open=yes", "--start=1", "--msg-level=all=info",
+             f"--watch-later-dir={isolated / 'resume'}",
+             f"--script-opts-append=playkit-language={code}",
+             "--script-opts-append=SimpleHistory-log_file=privacy.log",
+             "--script-opts-append=SimpleBookmark-log_file=manual.log",
+             f"--script={tests / 'smoke_history.lua'}", video],
+            cwd=isolated, timeout=timeout, env={**env, "HOME": str(isolated)}, required_output=marker,
+        )
+        if (isolated / "privacy.log").read_bytes():
+            fail("privacy mode recorded an entry on shutdown")
+        log(marker)
 
 
 def smoke_touch(
@@ -398,18 +434,8 @@ def main(argv: list[str] | None = None) -> int:
         run_test([*player, *runtime_options, sample], cwd=stage, timeout=args.timeout, env=env)
         smoke_languages(player, stage=stage, home=home, platform=args.platform,
                         timeout=args.timeout, env=env, options=runtime_options)
-        # Exercise the actual input dispatch with all packaged scripts present.
-        # Use a fresh log, separate from the ordinary playback smoke above.
-        run_test(
-            [
-                *player, *(opt for opt in runtime_options if not opt.startswith("--frames=")),
-                "--pause", "--keep-open=yes", "--msg-level=all=info",
-                "--script-opts-append=SimpleHistory-log_file=privacy.log",
-                f"--script={ROOT / 'tests/lua/smoke_history.lua'}", sample,
-            ],
-            cwd=stage, timeout=args.timeout, env=env,
-            required_output="HISTORY_PRIVACY_OK",
-        )
+        smoke_history(player, stage=stage, home=home, env=env, options=runtime_options,
+                      timeout=args.timeout)
         # Exercise the packaged Lua with controlled timers, media and worker
         # responses. No live update or shutdown of an installed player.
         for language in ("en", "zh-Hans", "zh-Hant", "ja"):

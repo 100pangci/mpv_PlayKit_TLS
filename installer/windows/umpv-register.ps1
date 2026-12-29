@@ -17,12 +17,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'language.ps1')
 $script:ProgId = 'mpv-playkit.umpv'
 $script:Capabilities = 'HKCU:\Software\Clients\Media\mpv-playkit-umpv\Capabilities'
 $script:PackageRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $InstallDir) { $InstallDir = $script:PackageRoot }
 $InstallDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+. (Join-Path $PSScriptRoot 'language.ps1') -PreferenceRoot $InstallDir
 $script:ExePath = Join-Path $InstallDir 'umpv.exe'
 
 function Write-Log {
@@ -63,8 +63,17 @@ function Get-MediaExtensions {
     return $list.ToArray()
 }
 
-if (-not (Test-Path -LiteralPath $script:ExePath)) {
-    throw (Get-PlayKitText 'umpv_missing' $script:ExePath)
+try {
+    if (-not (Test-Path -LiteralPath $script:ExePath -PathType Leaf)) {
+        throw (Get-PlayKitText 'umpv_missing' $script:ExePath)
+    }
+    foreach ($key in @('single', 'media', 'single_desc')) {
+        [void](Get-PlayKitText $key -Required)
+    }
+} catch {
+    if (-not $Silent) { throw }
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
 }
 
 $classes = 'HKCU:\Software\Classes'

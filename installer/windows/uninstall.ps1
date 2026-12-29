@@ -79,11 +79,18 @@ function Remove-Integration {
     param([string[]]$Extensions)
 
     $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'mpv PlayKit'
-    if (Test-Path -LiteralPath $startMenu) {
-        Remove-Item -LiteralPath $startMenu -Recurse -Force
+    foreach ($name in @('mpv PlayKit.lnk') + $script:UninstallLinks) {
+        $path = Join-Path $startMenu $name
+        if (Test-PlayKitShortcut $path $script:InstallDir) {
+            Remove-Item -LiteralPath $path -Force
+        }
+    }
+    if ((Test-Path -LiteralPath $startMenu -PathType Container) -and
+        -not (Get-ChildItem -LiteralPath $startMenu -Force)) {
+        [IO.Directory]::Delete($startMenu)
     }
     $desktopShortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'mpv PlayKit.lnk'
-    if (Test-Path -LiteralPath $desktopShortcut) {
+    if (Test-PlayKitShortcut $desktopShortcut $script:InstallDir) {
         Remove-Item -LiteralPath $desktopShortcut -Force
     }
 

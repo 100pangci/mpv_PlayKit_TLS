@@ -1,19 +1,52 @@
 import hashlib
+import os
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from build import patch_eisa as eisa
+from build import patch_eisa as eisa, script_update, shader_update, resolve, upstream
 from build import uosc_languages as uosc
-from build.common import BuildError, ROOT, read_json, sha256_file, write_json
+from build.common import (BuildError, ROOT, load_manifests, manifest_license_fields,
+                          read_json, sha256_file, write_json)
 from build.i18n import english
 from build.patch_uosc import patch_uosc
 from build.patch_uosc_i18n import patch_uosc_i18n
+from build.smoke import run_test
 
 
 class EisaTests(unittest.TestCase):
+    def test_monthly_refresh_keeps_reviewed_pair_and_updates_other_scripts(self):
+        manifests = ROOT / "manifests"
+        _, components = load_manifests(manifests)
+        reviewed = components["eisa01-mpv-scripts"]
+        other = components["ashyni-dynamic-crop"]
+        new = "a" * 40
+        marker = other["update"]["license_marker"].encode()
+        for change in ("readme", "script", "license"):
+            def download(url, **kwargs):
+                if reviewed["upstream"] in url:
+                    if url.endswith("/LICENSE"):
+                        return b"changed" if change == "license" and new in url else b"license"
+                    return b"BSD 2-Clause License" + (b" edit" if change == "script" else b"")
+                self.assertIn(other["upstream"], url)
+                return b"license" if url.endswith("/LICENSE") else marker + b" new revision"
+
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(shader_update, "latest_commit", return_value=(new, "2026-12-29")) as latest, \
+                    patch.object(shader_update, "download_raw", side_effect=download):
+                scratch = Path(tmp) / "manifests"
+                shutil.copytree(manifests, scratch)
+                summary = script_update.refresh(scratch)
+                self.assertEqual(summary["changed_components"], [other["id"]])
+                latest.assert_called_once_with(other["upstream"])
+                _, refreshed = load_manifests(scratch)
+                self.assertEqual(refreshed[reviewed["id"]], reviewed)
+                self.assertEqual(refreshed[other["id"]]["ref"], new)
+                self.assertEqual(refreshed[other["id"]]["files"][0]["sha256"],
+                                 hashlib.sha256(marker + b" new revision").hexdigest())
+
     def test_hashes_follow_pinned_sources(self):
         component = read_json(ROOT / "sources.lock.json")["components"]["eisa01-mpv-scripts"]
         self.assertEqual(component["commit"], eisa.COMMIT)
@@ -61,6 +94,18 @@ class EisaTests(unittest.TestCase):
             with self.assertRaisesRegex(BuildError, "unexpected localized"):
                 eisa.patch_eisa(stage)
             self.assertEqual(eisa._digests(stage), original)
+            adapt.side_effect = lambda name, data: data + b"!"
+            replace = Path.replace
+
+            def fail_second(source, target):
+                if source.name.endswith("SimpleBookmark.lua"):
+                    raise PermissionError("destination busy")
+                return replace(source, target)
+
+            with patch.object(Path, "replace", fail_second), self.assertRaises(PermissionError):
+                eisa.patch_eisa(stage)
+            self.assertEqual(eisa._digests(stage), original)
+            self.assertEqual({f.name for f in path.iterdir()}, original.keys())
 
     def test_cached_scripts_when_available(self):
         cache = ROOT / ".work/downloads/eisa01-mpv-scripts" / eisa.SCRIPTS
@@ -75,6 +120,27 @@ class EisaTests(unittest.TestCase):
             eisa.patch_eisa(stage)
             eisa.patch_eisa(stage)
             component = read_json(ROOT / "sources.lock.json")["components"]["eisa01-mpv-scripts"]
+            # Resolve against immutable, fetched bytes, including the actual license.
+            lock = stage / "sources.lock.json"
+            shutil.copyfile(ROOT / lock.name, lock)
+            license_path = ROOT / ".work/licenses" / eisa.COMPONENT / component["version"] / "LICENSE"
+            raw = {item["url"]: (cache / Path(item["target"]).name).read_bytes()
+                   for item in component["files"]}
+            raw[component["license"]["files"][0]["url"]] = license_path.read_bytes()
+            with patch.object(upstream, "download_raw", side_effect=lambda url, **kw: raw[url]):
+                resolve.main(["--output", str(lock), "--only", eisa.COMPONENT])
+            self.assertEqual(read_json(lock)["components"][eisa.COMPONENT], component)
+            _, declarations = load_manifests()
+            declared = declarations[eisa.COMPONENT]
+            fetched = read_json(ROOT / ".work/fetched.json")["components"][eisa.COMPONENT]
+            eisa.check_source(declared, component, fetched)
+            for entry, field in ((declared, "ref"), (component, "upstream"), (fetched, "commit"),
+                                 (fetched["files"][0], "source"), (component["files"][0], "url"),
+                                 (component["license"]["files"][0], "sha256"),
+                                 (fetched["license_files"][0], "url")):
+                with patch.dict(entry, {field: "a" * 40}), self.assertRaises(BuildError):
+                    eisa.check_source(declared, component, fetched)
+            component.update(manifest_license_fields(component["license"]))
             for item in component["files"]:
                 path = stage / item["target"]
                 item.update(path=item["target"], source_url=item["url"],
@@ -83,11 +149,25 @@ class EisaTests(unittest.TestCase):
                 self.assertEqual(text.count(eisa.MARKER), 1)
                 self.assertNotIn("mp.osd_message('", text)
             manifest = {"components": {"eisa01-mpv-scripts": component}}
-            write_json(stage / "manifest.json", manifest)
+            metadata = [stage / "manifest.json", stage / "playkit-version.json"]
+            for path in metadata:
+                write_json(path, manifest)
             eisa.verify_eisa(stage)
-            component["files"][0]["shipped_sha256"] = "0" * 64
-            write_json(stage / "manifest.json", manifest)
-            with self.assertRaisesRegex(BuildError, "metadata mismatch"):
+            for item in component["files"]:
+                for key in ("source_url", "sha256", "size", "shipped_size", "shipped_sha256"):
+                    with self.subTest(key=key, script=item["path"]), patch.dict(item, {key: 0}):
+                        for path in metadata:
+                            write_json(path, manifest)
+                        with self.assertRaisesRegex(BuildError, "metadata mismatch"):
+                            eisa.verify_eisa(stage)
+            for path in metadata:
+                write_json(path, manifest)
+            write_json(metadata[1], {"components": {}})
+            with self.assertRaisesRegex(BuildError, "between package manifests"):
+                eisa.verify_eisa(stage)
+            write_json(metadata[1], manifest)
+            (target / "SimpleBookmark.lua").write_bytes(b"tampered")
+            with self.assertRaisesRegex(BuildError, "localized file hashes"):
                 eisa.verify_eisa(stage)
 
 
@@ -142,3 +222,42 @@ class UoscCatalogTests(unittest.TestCase):
                 f.write("\nt('New English title')\n")
             with self.assertRaisesRegex(BuildError, "New English title"):
                 uosc.install_uosc_languages(stage)
+
+
+class EisaTemplateTests(unittest.TestCase):
+    def test_cached_templates_in_packaged_mpv(self):
+        cache = ROOT / ".work/downloads/eisa01-mpv-scripts" / eisa.SCRIPTS
+        player = ROOT / "dist/stage" / ("windows-x64/mpv.exe" if os.name == "nt" else "linux-x64/mpv-playkit")
+        if not player.is_file() or not all((cache / name).is_file() for name in eisa.ORIGINAL):
+            self.skipTest("Requires build.fetch and build.assemble for this platform.")
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            cfg = home / "portable_config"
+            for directory in ("playkit", "script-opts"):
+                shutil.copytree(ROOT / "config/common" / directory, cfg / directory)
+            write_json(cfg / "playkit/en/history.json", english(cfg / "playkit/history.json"))
+            (home / eisa.SCRIPTS).mkdir()
+            for name in eisa.ORIGINAL:
+                shutil.copyfile(cache / name, home / eisa.SCRIPTS / name)
+                source = (cache / name).read_bytes()
+                for changed in (b"", b':gsub("%%cursor%%", list_cursor)' * 2):
+                    with self.assertRaises(BuildError):
+                        eisa._adapt(name, source.replace(b':gsub("%%cursor%%", list_cursor)', changed))
+            eisa.patch_eisa(home)
+            self.assertEqual(eisa._digests(home), eisa.PATCHED)
+            env = {**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": tmp, "XDG_CACHE_HOME": tmp,
+                   "XDG_DATA_HOME": tmp, "PLAYKIT_EISA_REPLAY": "yes"}
+            # Run the actual list and search handlers on the same log files
+            # across restarts. The Lua fixture checks the rendered ASS text.
+            previous = None
+            for code in ("en", "zh-Hans", "zh-Hant", "ja"):
+                run_test([player, f"--config-dir={cfg}", "--idle=yes", "--vo=null", "--ao=null",
+                          "--load-scripts=no", "--save-position-on-quit=no",
+                          f"--script-opts-append=playkit-language={code}",
+                          f"--script={ROOT / 'tests/lua/smoke_eisa.lua'}"],
+                         cwd=home, env=env, timeout=30, required_output=f"EISA_LANGUAGE_OK {code}")
+                logs = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in home.glob("eisa-*-replay.log")}
+                self.assertEqual(len(logs), 2)
+                if previous is not None:
+                    self.assertEqual(logs, previous)
+                previous = logs

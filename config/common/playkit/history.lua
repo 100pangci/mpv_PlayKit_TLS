@@ -3,6 +3,31 @@
 local ui = dofile(mp.command_native({'expand-path', '~~/playkit/i18n.lua'}))
 local t = ui.module('history')
 
+-- Match SimpleBookmark's esc_ass for names in history and filter headers.
+local function literal(text)
+    return (text:gsub('\\', '\\\239\187\191'):gsub('{', '\\{'))
+end
+
+-- The upstream code populates values with complete tokens, e.g. "%0_group%".
+-- Scan only the template. Neither ASS data nor a variable's value can be a
+-- second template. Preserve unknown tokens, and recognize %dt_%Y% as a unit.
+local function render(template, values)
+    local result, pos = {}, 1
+    values['%%'] = '%'
+    while true do
+        local start = template:find('%', pos, true)
+        if not start then
+            result[#result+1] = template:sub(pos)
+            return table.concat(result)
+        end
+        result[#result+1] = template:sub(pos, start-1)
+        local token = template:match('^%%dt_%%.%%', start)
+            or template:match('^%%[%w_]*%%', start) or '%'
+        result[#result+1] = values[token] or token
+        pos = start + #token
+    end
+end
+
 return function(o, kind)
     local function group(name, index)
         if index == 1 and name == '收藏' then return t('favorites') end
@@ -44,5 +69,5 @@ return function(o, kind)
             if v[1] == '0_group' and v[2] == '  分组 ' then v[2] = '  ' .. t('group') .. ' ' end
         end
     end
-    return {t = t, filter = filter, group = group}
+    return {t = t, filter = filter, group = group, literal = literal, render = render}
 end

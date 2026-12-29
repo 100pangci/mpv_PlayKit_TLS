@@ -166,8 +166,14 @@ local function split_combo(name)
 	return nil, name
 end
 
+-- ASS drawing coordinates use whole pixels. Round before integer formatting
+-- so standard Lua and LuaJIT draw the same mirrored control points.
+local function pixel(value)
+	return math.floor(value + 0.5)
+end
+
 local function rounded_rect(width, height, radius)
-	local c = 0.5519 * radius
+	local c = pixel(0.5519 * radius)
 	return table.concat({
 		string.format("m %d 0", radius),
 		string.format("l %d 0", width - radius),
@@ -211,10 +217,10 @@ local function inspector_show(name)
 	local font_size = 64
 	local text_width = math.max(#name * font_size * 0.55, font_size)
 	local pad_x, pad_y = 36, 18
-	local width = text_width + pad_x * 2
+	local width = pixel(text_width + pad_x * 2)
 	local height = font_size + pad_y * 2
 	local radius = 16
-	local cx, cy = key_overlay.res_x / 2, key_overlay.res_y / 2
+	local cx, cy = pixel(key_overlay.res_x / 2), pixel(key_overlay.res_y / 2)
 
 	local background = string.format(
 		"{\\rDefault\\an5\\pos(%d,%d)\\p1\\1c&HE8E8E8&\\1a&H18&\\bord0\\shad0}%s",

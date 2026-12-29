@@ -97,7 +97,7 @@ Linux mpv 使用 `mode: latest` 跟随 pkgforge 的稳定发布。每次稳定�
   ref: "b9e63743a858766c9cc7a801d77313b0cecdb049"
   version: "2025-06-21"
   update:
-    mode: latest-commit
+    mode: pinned
     license_marker: "BSD 2-Clause License"
   files:
     - source: scripts/SimpleHistory.lua
@@ -105,6 +105,14 @@ Linux mpv 使用 `mode: latest` 跟随 pkgforge 的稳定发布。每次稳定�
       sha256: <64 位小写十六进制>
       license: BSD-2-Clause
 ```
+
+月更的 `build.script_update` 只刷新选择 `latest-commit` 的 Lua 组件（如
+`ashyni-dynamic-crop`）。Eisa01 的两个脚本共用一份审核记录，保持 `pinned`。
+即使上游只更新 README 也不跟随。升级时先审核同一新提交的两份脚本和许可证，
+核对 BSD 声明，再同步清单中的脚本和许可证 ref、日期及两份原件摘要，保留
+`pinned`。按[补丁审核步骤](history-i18n.md)更新来源、大小、锚点及成品校验。
+运行 `python -m build.resolve --only eisa01-mpv-scripts`，用 `build.fetch`
+校验原件，在临时目录比较补丁差异，复核两平台的组装、冒烟和发布清单。
 
 目标路径只有三种合法形态：
 

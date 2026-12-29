@@ -817,41 +817,42 @@ fn compact_auto_items(items: Vec<PatchItem>, kind: crate::config::ConfigKind) ->
         .collect()
 }
 
-/// Create the user-owned runtime data directory without following a symlink
-/// outside the installation.  The package carries only a README placeholder;
-/// the helper creates the directory on install, repair and rollback.
-fn ensure_user_data_dir(portable: &Path) -> Result<()> {
-    let path = portable.join(USER_DATA_DIR);
-    match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => Err(
-            Failure::blocked("error.data_dir", format!("{}", path.display())),
-        ),
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => ensure_dir(&path),
-        Err(error) => Err(io_context(&format!("stat {}", path.display()), error)),
-    }
+fn check_user_data_dir(portable: &Path) -> Result<bool> {
+    runtime_path_exists(portable, true)?;
+    runtime_path_exists(&portable.join("user"), true)?;
+    runtime_path_exists(&portable.join(USER_DATA_DIR), true)
 }
 
-/// Copy the complete user-owned runtime subtrees while keeping the
-/// destination directories real.  `copy_tree_merge` replaces files with the
-/// same name, so an update and a later rollback both retain the newest data.
-fn preserve_user_data(source_portable: &Path, destination_portable: &Path) -> Result<()> {
-    for name in USER_RUNTIME_DIRS {
-        let source = source_portable.join("user").join(name);
-        match fs::symlink_metadata(&source) {
-            Ok(metadata) if metadata.is_dir() => {
-                copy_tree_merge(
-                    &source,
-                    &destination_portable.join("user").join(name),
-                    source_portable,
-                )?;
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(io_context(&format!("stat {}", source.display()), error)),
-        }
+/// The package carries only a README placeholder. Never create the user's
+/// data directory through a symlink or junction, including during repair.
+fn ensure_user_data_dir(portable: &Path) -> Result<()> {
+    if !check_user_data_dir(portable)? {
+        ensure_dir(&portable.join(USER_DATA_DIR))?;
     }
-    ensure_user_data_dir(destination_portable)
+    Ok(())
+}
+
+/// Merge runtime files, but also carry an explicit reset by deletion of the
+/// language preference. Check both paths before touching the backup.
+fn preserve_user_data(source_portable: &Path, destination_portable: &Path) -> Result<()> {
+    check_user_data_dir(source_portable)?;
+    ensure_user_data_dir(destination_portable)?;
+    let preference = Path::new(USER_DATA_DIR).join("language.txt");
+    let saved = runtime_path_exists(&source_portable.join(&preference), false)?;
+    let previous = destination_portable.join(&preference);
+    let had_preference = runtime_path_exists(&previous, false)?;
+    for name in USER_RUNTIME_DIRS {
+        sync_runtime_path(
+            &source_portable.join("user").join(name),
+            &destination_portable.join("user").join(name),
+            true,
+            RuntimeSync::Merge,
+        )?;
+    }
+    if !saved && had_preference {
+        remove_file_retry(&previous)?;
+    }
+    Ok(())
 }
 
 // Absence is meaningful for playback state. Never mistake an I/O error for
@@ -870,18 +871,31 @@ fn runtime_path_exists(path: &Path, directory: bool) -> Result<bool> {
     #[cfg(not(windows))]
     let linked = metadata.is_symlink();
     if linked || (directory && !metadata.is_dir()) || (!directory && !metadata.is_file()) {
-        return Err(Failure::blocked(
-            "error.runtime_path",
-            path.display().to_string(),
-        ));
+        let message = if directory && path.ends_with(USER_DATA_DIR) {
+            "error.data_dir"
+        } else {
+            "error.runtime_path"
+        };
+        return Err(Failure::blocked(message, path.display().to_string()));
     }
     Ok(true)
 }
 
-fn mirror_playback_state(source: &Path, destination: &Path, directory: bool) -> Result<()> {
+#[derive(Clone, Copy, PartialEq)]
+enum RuntimeSync {
+    Merge,
+    Mirror,
+}
+
+fn sync_runtime_path(
+    source: &Path,
+    destination: &Path,
+    directory: bool,
+    mode: RuntimeSync,
+) -> Result<()> {
     let exists = runtime_path_exists(destination, directory)?;
     if !runtime_path_exists(source, directory)? {
-        return if !exists {
+        return if !exists || mode == RuntimeSync::Merge {
             Ok(())
         } else if directory {
             remove_dir_all_retry(destination)
@@ -890,21 +904,29 @@ fn mirror_playback_state(source: &Path, destination: &Path, directory: bool) -> 
         };
     }
     if !directory {
+        if exists {
+            // Replace the directory entry without truncating a hard-linked
+            // file or leaving partial data when reading the source fails.
+            return crate::util::atomic_copy(source, destination);
+        }
         return copy_file(source, destination);
     }
 
     ensure_dir(destination)?;
-    // Include destination-only entries so watching a file to completion
-    // doesn't bring back its earlier resume point on rollback.
+    // Only playback state mirrors destination-only entries (e.g. a cleared
+    // resume point). Leave unrelated user files in the backup alone.
     let mut entries = BTreeMap::new();
     for dir in [destination, source] {
+        if mode == RuntimeSync::Merge && dir == destination {
+            continue;
+        }
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             entries.insert(entry.file_name(), entry.file_type()?.is_dir());
         }
     }
     for (name, is_dir) in entries {
-        mirror_playback_state(&source.join(&name), &destination.join(&name), is_dir)?;
+        sync_runtime_path(&source.join(&name), &destination.join(&name), is_dir, mode)?;
     }
     Ok(())
 }
@@ -922,10 +944,11 @@ fn preserve_runtime(current_portable: &Path, staged_portable: &Path) -> Result<(
         ("watch_later", true),
         ("_cache/watch_later", true),
     ] {
-        mirror_playback_state(
+        sync_runtime_path(
             &current_portable.join(relative),
             &staged_portable.join(relative),
             directory,
+            RuntimeSync::Mirror,
         )?;
     }
     Ok(())
@@ -2036,6 +2059,107 @@ mod tests {
         fs::write(unexpected.join("keep"), b"data").unwrap();
         assert!(preserve_runtime(&current, &previous).is_err());
         assert!(unexpected.join("keep").is_file());
+    }
+
+    #[test]
+    fn language_sync_mirrors_only_the_preference() {
+        for latest in [None, Some("auto\n"), Some("zh-Hant\n")] {
+            for old in [None, Some("auto\n"), Some("ja\n")] {
+                let dir = tempdir().unwrap();
+                let current = dir.path().join("current");
+                let backup = dir.path().join("backup");
+                for (root, value) in [(&current, latest), (&backup, old)] {
+                    if let Some(value) = value {
+                        let data = root.join(USER_DATA_DIR);
+                        fs::create_dir_all(&data).unwrap();
+                        fs::write(data.join("language.txt"), value).unwrap();
+                    }
+                }
+                let nested = backup.join(USER_DATA_DIR).join("other");
+                fs::create_dir_all(&nested).unwrap();
+                fs::write(nested.join("language.txt"), "keep").unwrap();
+
+                preserve_runtime(&current, &backup).unwrap();
+                let preference = backup.join(USER_DATA_DIR).join("language.txt");
+                match latest {
+                    Some(value) => assert_eq!(fs::read_to_string(preference).unwrap(), value),
+                    None => assert_eq!(
+                        fs::symlink_metadata(preference).unwrap_err().kind(),
+                        std::io::ErrorKind::NotFound
+                    ),
+                }
+                assert_eq!(fs::read(nested.join("language.txt")).unwrap(), b"keep");
+            }
+        }
+    }
+
+    #[test]
+    fn language_sync_does_not_overwrite_linked_files() {
+        let dir = tempdir().unwrap();
+        let current = dir.path().join("current");
+        let backup = dir.path().join("backup");
+        for root in [&current, &backup] {
+            fs::create_dir_all(root.join(USER_DATA_DIR)).unwrap();
+        }
+        let pref = Path::new("user/data/language.txt");
+        fs::write(current.join(pref), b"auto\n").unwrap();
+        let outside = dir.path().join("outside");
+        fs::write(&outside, b"keep").unwrap();
+        fs::hard_link(&outside, backup.join(pref)).unwrap();
+        preserve_runtime(&current, &backup).unwrap();
+        assert_eq!(fs::read(&outside).unwrap(), b"keep");
+        assert_eq!(fs::read(backup.join(pref)).unwrap(), b"auto\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn language_sync_rejects_symlinks_in_both_trees() {
+        use std::os::unix::fs::symlink;
+        for path in ["user", "user/data", "user/data/language.txt"] {
+            let dir = tempdir().unwrap();
+            let safe = dir.path().join("safe");
+            let linked = dir.path().join("linked");
+            let outside = dir.path().join("outside");
+            let link = linked.join(path);
+            let pref = Path::new("user/data/language.txt");
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            symlink(outside.join(path), &link).unwrap();
+            // A dangling link must never be treated as a deleted file.
+            assert!(preserve_runtime(&linked, &safe).is_err());
+            fs::create_dir_all(outside.join(USER_DATA_DIR)).unwrap();
+            fs::write(outside.join(pref), b"keep").unwrap();
+            assert!(preserve_runtime(&safe, &linked).is_err());
+            fs::create_dir_all(safe.join(USER_DATA_DIR)).unwrap();
+            fs::write(safe.join(pref), b"auto").unwrap();
+            assert!(preserve_runtime(&safe, &linked).is_err());
+            assert!(preserve_runtime(&linked, &safe).is_err());
+            assert_eq!(fs::read(outside.join(pref)).unwrap(), b"keep");
+            assert_eq!(fs::read(safe.join(pref)).unwrap(), b"auto");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn language_sync_rejects_junctions_in_both_trees() {
+        let dir = tempdir().unwrap();
+        let safe = dir.path().join("safe");
+        let linked = dir.path().join("linked");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(linked.join("user")).unwrap();
+        fs::write(outside.join("language.txt"), b"keep").unwrap();
+        let result = std::process::Command::new("cmd.exe")
+            .current_dir(dir.path())
+            .args(["/d", "/c", "mklink", "/j", r"linked\user\data", "outside"])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert!(preserve_runtime(&safe, &linked).is_err());
+        assert!(preserve_runtime(&linked, &safe).is_err());
+        fs::create_dir_all(safe.join(USER_DATA_DIR)).unwrap();
+        fs::write(safe.join("user/data/language.txt"), b"auto").unwrap();
+        assert!(preserve_runtime(&safe, &linked).is_err());
+        assert_eq!(fs::read(outside.join("language.txt")).unwrap(), b"keep");
     }
 
     #[test]

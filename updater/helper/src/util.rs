@@ -137,6 +137,21 @@ pub fn is_sha256(value: &str) -> bool {
 }
 
 pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
+    atomic_replace_with(path, |file| file.write_all(data))
+}
+
+pub(crate) fn atomic_copy(source: &Path, destination: &Path) -> Result<()> {
+    let mut input =
+        File::open(source).map_err(|e| io_context(&format!("read {}", source.display()), e))?;
+    atomic_replace_with(destination, |output| {
+        #[cfg(unix)]
+        output.set_permissions(input.metadata()?.permissions())?;
+        io::copy(&mut input, output)?;
+        Ok(())
+    })
+}
+
+fn atomic_replace_with(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| io_context(&format!("create {}", parent.display()), e))?;
@@ -163,8 +178,7 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     }
     let (temp_path, mut file) =
         temp.ok_or_else(|| Failure::failed("error.temporary", "temporary name collisions"))?;
-    let write_result = file
-        .write_all(data)
+    let write_result = write(&mut file)
         .and_then(|_| file.sync_all())
         .map_err(|e| io_context(&format!("write {}", temp_path.display()), e));
     drop(file);

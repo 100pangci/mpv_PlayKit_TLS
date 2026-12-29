@@ -18,7 +18,8 @@ $uninstall = Read-Installer 'uninstall'
 $root = Join-Path $Work 'portable [test] & media'
 $dir = Join-Path $root 'installer\windows'
 [void][IO.Directory]::CreateDirectory($dir)
-[void][IO.Directory]::CreateDirectory((Join-Path $root 'portable_config'))
+[void][IO.Directory]::CreateDirectory((Join-Path $root 'portable_config\playkit'))
+Copy-Item -LiteralPath (Join-Path $Stage 'portable_config\playkit\installer.json') -Destination (Join-Path $root 'portable_config\playkit')
 [IO.File]::WriteAllText((Join-Path $root 'mpv.exe'), 'fixture')
 $languageScript = Join-Path $Stage 'installer\windows\language.ps1'
 Copy-Item -LiteralPath $languageScript -Destination $dir
@@ -48,7 +49,7 @@ $firstFunction = $body.IndexOf('function Write-Log')
 if ($firstFunction -lt 0 -or $body.Contains('FolderBrowserDialog')) { throw 'Unexpected installer UI' }
 $probe = $body.Substring(0, $firstFunction)
 foreach ($node in $install.EndBlock.Statements) {
-    if ($node.Name -in @('Install-PlayKit', 'Get-MediaExtensions', 'Get-PackageVersion', 'Get-RepositoryUrl')) {
+    if ($node.Name -in @('Assert-PlayKitPackage', 'Install-PlayKit', 'Get-MediaExtensions', 'Get-PackageVersion', 'Get-RepositoryUrl')) {
         $probe += $node.Extent.Text + [Environment]::NewLine
     }
 }

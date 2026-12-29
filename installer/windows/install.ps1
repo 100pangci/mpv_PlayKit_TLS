@@ -24,7 +24,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'language.ps1')
 $script:ProgId = 'mpv-playkit'
 $script:UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\mpv-playkit'
 
@@ -35,15 +34,16 @@ $script:PackageRoot = [IO.Path]::GetFullPath(
 # Preserve explicit copy installs for existing unattended deployment scripts.
 if ($Silent -and $InstallDir) {
     $InstallDir = [IO.Path]::GetFullPath($InstallDir)
-    if ($InstallDir.TrimEnd('\') -ieq $script:PackageRoot.TrimEnd('\')) {
-        $InstallDir = $script:PackageRoot
-    } elseif ($InstallDir -eq [IO.Path]::GetPathRoot($InstallDir)) {
-        throw (Get-PlayKitText 'unique')
-    } else {
-        $InstallDir = $InstallDir.TrimEnd('\')
-    }
 } else {
     $InstallDir = $script:PackageRoot
+}
+. (Join-Path $PSScriptRoot 'language.ps1') -PreferenceRoot $InstallDir
+if ($InstallDir.TrimEnd('\') -ieq $script:PackageRoot.TrimEnd('\')) {
+    $InstallDir = $script:PackageRoot
+} elseif ($InstallDir -eq [IO.Path]::GetPathRoot($InstallDir)) {
+    throw (Get-PlayKitText 'unique')
+} else {
+    $InstallDir = $InstallDir.TrimEnd('\')
 }
 $script:TargetExe = Join-Path $InstallDir 'mpv.exe'
 
@@ -203,6 +203,7 @@ function New-Shortcut {
         [string]$IconLocation = '',
         [string]$Description = ''
     )
+    if ((Test-Path -LiteralPath $Path) -and -not (Test-PlayKitShortcut $Path $WorkingDirectory)) { return }
     $shell = New-Object -ComObject WScript.Shell
     try {
         $shortcut = $shell.CreateShortcut($Path)
@@ -416,6 +417,23 @@ function Register-Integration {
     if ($FileAssociations -or $ContextMenu) { Send-ShellAssociationChange }
 }
 
+function Assert-PlayKitPackage([string]$Source, [string]$Target) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Source 'mpv.exe') -PathType Leaf)) {
+        throw (Get-PlayKitText 'missing_mpv' $Source)
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $Source 'portable_config') -PathType Container)) {
+        throw (Get-PlayKitText 'missing_config' $Source)
+    }
+    if ($Source -ine $Target -and
+        -not (Test-Path -LiteralPath (Join-Path $Source 'updater\playkit-updater.exe') -PathType Leaf)) {
+        throw (Get-PlayKitText 'missing_helper' $Source)
+    }
+    # Never register diagnostics or internal keys as shell display names.
+    foreach ($key in @('media', 'play', 'player', 'play_with', 'play_folder', 'remove_title')) {
+        [void](Get-PlayKitText $key -Required)
+    }
+}
+
 function Install-PlayKit {
     param(
         [string]$Source,
@@ -426,19 +444,14 @@ function Install-PlayKit {
         [bool]$FileAssociations
     )
 
-    if (-not (Test-Path -LiteralPath (Join-Path $Source 'mpv.exe'))) {
-        throw (Get-PlayKitText 'missing_mpv' $Source)
-    }
-    if (-not (Test-Path -LiteralPath (Join-Path $Source 'portable_config'))) {
-        throw (Get-PlayKitText 'missing_config' $Source)
-    }
+    Assert-PlayKitPackage $Source $Target
 
     # Registration alone must never rewrite a working portable configuration.
     if ($Source -ine $Target) {
         Write-Log (Get-PlayKitText 'copy')
         Copy-Package -Source $Source -Target $Target
-        if (-not (Test-Path -LiteralPath (Join-Path $Target 'updater\playkit-updater.exe'))) {
-            throw (Get-PlayKitText 'missing_helper')
+        if (-not (Test-Path -LiteralPath (Join-Path $Target 'updater\playkit-updater.exe') -PathType Leaf)) {
+            throw (Get-PlayKitText 'missing_helper' $Target)
         }
         Write-Log (Get-PlayKitText 'apply')
         Invoke-Updater -Root $Target -Arguments @('repair', '--root', $Target, '--quiet') | Out-Null
@@ -463,7 +476,7 @@ function Install-PlayKit {
         foreach ($name in $script:UninstallLinks) {
             if ($name -ne $removeLink) {
                 $previous = Join-Path $startMenu $name
-                if (Test-Path -LiteralPath $previous -PathType Leaf) {
+                if (Test-PlayKitShortcut $previous $Target) {
                     Remove-Item -LiteralPath $previous -Force
                 }
             }
@@ -483,6 +496,8 @@ function Install-PlayKit {
 }
 
 function Show-Gui {
+    Assert-PlayKitPackage $script:PackageRoot $InstallDir
+    [void](Get-PlayKitText 'title' -Required)
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     [System.Windows.Forms.Application]::EnableVisualStyles()

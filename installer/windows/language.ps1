@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 # Installer-only. Normal player startup does not use PowerShell.
-param([switch]$MissingPlayer)
+param([switch]$MissingPlayer, [string]$PreferenceRoot)
 
 # WinForms receives Unicode strings directly. Use UTF-8 for redirected output.
 try {
@@ -83,26 +83,73 @@ function Read-PlayKitCatalog([string]$Path) {
 }
 
 $script:InstallerRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$script:PlayKitLanguage = Resolve-PlayKitLanguage (Join-Path $script:InstallerRoot 'portable_config\user\data\language.txt')
+# Only the preference comes from the destination. Use this package's catalogs
+# even when registering another installation with an older configuration.
+if (-not $PreferenceRoot) { $PreferenceRoot = $script:InstallerRoot }
+$script:PlayKitLanguage = Resolve-PlayKitLanguage (Join-Path $PreferenceRoot 'portable_config\user\data\language.txt')
 $script:PlayKitColumn = @{en=0; 'zh-Hans'=1; 'zh-Hant'=2; ja=3}[$script:PlayKitLanguage]
 $script:UninstallLinks = @('Uninstall mpv PlayKit.lnk','卸载 mpv PlayKit.lnk','解除安裝 mpv PlayKit.lnk','mpv PlayKit のアンインストール.lnk')
 $script:InstallerText = Read-PlayKitCatalog (Join-Path $script:InstallerRoot 'portable_config\playkit\installer.json')
 $script:InstallerFallback = Read-PlayKitCatalog (Join-Path $script:InstallerRoot 'portable_config\playkit\en\installer.json')
 
-function Get-PlayKitText([string]$Key) {
+# Both catalogs can be absent when the archive was extracted incompletely.
+$script:StartupErrors = @{
+    missing_mpv = 'Cannot find mpv.exe in {0}. Extract the complete package and try again.'
+    missing_console = 'Cannot find mpv.com in {0}. Extract the complete package and try again.'
+    missing_config = 'Cannot find portable_config in {0}. Extract the complete package and try again.'
+    missing_helper = 'Cannot find updater\playkit-updater.exe in {0}. Extract the complete package and try again.'
+    umpv_missing = 'Cannot find umpv.exe at {0}. Check the installation folder or extract the complete package.'
+    unique = 'Choose a separate destination folder for a copy installation.'
+    close_first = 'Close mpv PlayKit before installing.'
+    install_failed = 'mpv PlayKit setup failed'
+    failed = 'Installation failed.'
+}
+
+function Get-PlayKitText([string]$Key, [switch]$Required) {
     $row = $script:InstallerText.$Key
     $fallback = $script:InstallerFallback.$Key
+    $value = $english = $null
     if ($row -is [array]) {
         $value = $row[$script:PlayKitColumn]
-        if (-not $fallback) { $fallback = $row[0] }
-    } else { $value = $null }
-    foreach ($template in @($value, $fallback)) {
-        if ($template -isnot [string] -or -not $template) { continue }
+        $english = $row[0]
+    }
+    foreach ($template in @($value, $fallback, $english, $script:StartupErrors[$Key])) {
+        if ($template -isnot [string] -or [string]::IsNullOrWhiteSpace($template)) { continue }
+        # -f silently drops unused arguments. Require each numbered slot once
+        # and reject malformed format specifiers before inserting any path.
+        $literal = $template
+        for ($i = 0; $i -lt $args.Count; $i++) {
+            $slot = "{$i}"
+            $position = $literal.IndexOf($slot, [StringComparison]::Ordinal)
+            if ($position -lt 0) { break }
+            $literal = $literal.Remove($position, $slot.Length)
+        }
+        if ($i -ne $args.Count -or $literal -match '[{}]') { continue }
         if (-not $args.Count) { return $template }
         try { return $template -f $args }
         catch { }
     }
-    return $Key
+    $catalog = Join-Path $script:InstallerRoot 'portable_config\playkit\installer.json'
+    $message = "Cannot load installer messages from $catalog. Extract the complete package and try again."
+    if ($Required) { throw $message }
+    return $message
+}
+
+# Check the command before replacing or deleting a localized shortcut. A file
+# with the same display name might belong to the user.
+function Test-PlayKitShortcut([string]$Path, [string]$Root) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        $link = $shell.CreateShortcut($Path)
+        if ([IO.Path]::GetFileName($Path) -eq 'mpv PlayKit.lnk') {
+            return ($link.TargetPath -eq (Join-Path $Root 'mpv.exe') -and -not $link.Arguments)
+        }
+        $scriptPath = Join-Path $Root 'installer\windows\uninstall.ps1'
+        return ([IO.Path]::GetFileName($link.TargetPath) -eq 'powershell.exe' -and
+            $link.Arguments -eq "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`"")
+    } catch { return $false }
+    finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
 }
 
 if ($MissingPlayer) {

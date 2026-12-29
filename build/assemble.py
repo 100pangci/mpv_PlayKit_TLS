@@ -43,7 +43,7 @@ from .helper import (
 )
 from . import i18n
 from .inputs import compute_inputs_hash
-from .patch_eisa import patch_eisa
+from .patch_eisa import COMPONENT as EISA, check_source, patch_eisa
 from .patch_uosc import patch_uosc
 from .patch_uosc_i18n import patch_uosc_i18n
 from .uosc_languages import install_uosc_languages
@@ -366,7 +366,7 @@ def write_metadata(
                         **({
                             "shipped_sha256": sha256_file(stage / item["target"]),
                             "shipped_size": (stage / item["target"]).stat().st_size,
-                        } if identifier == "eisa01-mpv-scripts" else {}),
+                        } if identifier == EISA else {}),
                     }
                     for item in entry.get("files", [])
                 ],
@@ -610,6 +610,8 @@ def main(argv: list[str] | None = None) -> int:
         if identifier not in fetched:
             fail(f"{identifier}: not fetched for {args.platform}")
         if component.get("kind") == "raw-files":
+            if identifier == EISA:
+                check_source(component, lock["components"][identifier], fetched[identifier])
             install_raw_component(stage, component, fetched[identifier], work)
             continue
         source_root, _ = component_source(

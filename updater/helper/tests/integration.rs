@@ -481,6 +481,111 @@ fn cli_verification_warnings_follow_the_portable_preference() {
 }
 
 #[test]
+fn language_preference_survives_install_repair_and_rollback_including_deletion() {
+    // Run a new helper process each time: selection is fixed for one startup.
+    let startup = |root: &Path| {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_playkit-updater"))
+            .args(["repair-auto", "--root"])
+            .arg(root)
+            .env("PLAYKIT_LC_MESSAGES", "zh_HK.UTF-8")
+            .env("LANGUAGE", "zh_HK")
+            .output()
+            .unwrap();
+        // Exit 3 tells update-check.lua that no repair or restart is needed.
+        assert_eq!(result.status.code(), Some(3), "{result:?}");
+        String::from_utf8(result.stdout).unwrap().trim().to_owned()
+    };
+    let dir = tempdir().unwrap();
+    let release = make_release(&dir.path().join("release"), NEW_VERSION);
+    for old in [Some("ja\n"), Some("auto\n"), None] {
+        for latest in [None, Some("auto\n"), Some("en\n")] {
+            let case = tempdir().unwrap();
+            let root = case.path().join("playkit");
+            setup_old_install(&root);
+            let user = root.join("portable_config/user");
+            let preference = user.join("data/language.txt");
+            let patch = "schema=2\ntarget=mpv.conf\n\n[global]\nvolume=55\n";
+            write_file(user.join("patches/v2/mpv.conf.patch"), patch);
+            let repair = || {
+                playkit_updater::update::repair(&playkit_updater::update::RepairOptions {
+                    root: root.clone(),
+                    assume_official: false,
+                    if_needed: false,
+                    report_status: false,
+                    quiet: true,
+                })
+                .unwrap();
+            };
+            repair();
+            let system = startup(&root);
+            assert!(!system.is_empty());
+            #[cfg(unix)]
+            assert_eq!(system, "不必重新套用設定修補檔。");
+            if let Some(value) = old {
+                write_file(&preference, value);
+            }
+            if old == Some("ja\n") {
+                assert_eq!(startup(&root), "設定パッチの再適用は不要です。");
+            }
+            let report =
+                install(&install_options(&root, &release, UnmanagedPolicy::Capture)).unwrap();
+            assert_eq!(report.version, NEW_VERSION);
+            let check_preference = |expected: Option<&str>| match expected {
+                Some(value) => assert_eq!(fs::read_to_string(&preference).unwrap(), value),
+                None => assert!(!preference.try_exists().unwrap()),
+            };
+            check_preference(old);
+            if let Some(value) = latest {
+                write_file(&preference, value);
+            } else if old.is_some() {
+                fs::remove_file(&preference).unwrap();
+            }
+            let expected = if latest == Some("en\n") {
+                "Configuration patches are up to date."
+            } else {
+                &system
+            };
+            assert_eq!(startup(&root), expected);
+            repair();
+            check_preference(latest);
+            let records = [
+                ("data/mpvHistory.log", "recent history"),
+                ("data/mpvBookmark.log", "recent bookmark"),
+                ("screenshot-tools/queue.jsonl", "{\"path\":\"frame.png\"}\n"),
+                ("screenshots/frame.png", "image"),
+                ("data/custom.bin", "other"),
+            ];
+            for (path, value) in records {
+                write_file(user.join(path), value);
+            }
+            rollback(&RollbackOptions {
+                root: root.clone(),
+                wait_pid: 0,
+                wait_timeout: Duration::from_secs(5),
+                request_id: None,
+                require_exit_ack: false,
+                relaunch: RelaunchPolicy::No,
+                quiet: true,
+            })
+            .unwrap();
+            assert_eq!(read_version(&root), OLD_VERSION);
+            check_preference(latest);
+            assert_eq!(startup(&root), expected);
+            for (path, value) in records.into_iter().chain([
+                ("scripts/mine.lua", "-- user script\n"),
+                ("patches/v2/mpv.conf.patch", patch),
+            ]) {
+                assert_eq!(
+                    fs::read_to_string(user.join(path)).unwrap(),
+                    value,
+                    "{path}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn full_install_captures_edits_preserves_user_layer_and_rolls_back() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("playkit");
@@ -1126,6 +1231,55 @@ fn capture_command_writes_auto_patches_without_swapping() {
     assert!(patch.contains("volume=55"), "{patch}");
     let status = read_status_file(&root).unwrap().unwrap();
     assert_eq!(status.state, "captured");
+}
+
+#[test]
+fn invalid_language_paths_stop_rollback_before_the_swap() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("playkit");
+    let backup = previous_path(&root);
+    setup_old_install(&backup);
+    write_package(&root, NEW_VERSION, true);
+    let pref = Path::new("portable_config/user/data/language.txt");
+    let current = root.join(pref);
+    let old = backup.join(pref);
+    let expect_failure = || {
+        let error = rollback(&RollbackOptions {
+            root: root.clone(),
+            wait_pid: 0,
+            wait_timeout: Duration::from_secs(5),
+            request_id: None,
+            require_exit_ack: false,
+            relaunch: RelaunchPolicy::No,
+            quiet: true,
+        })
+        .unwrap_err();
+        assert!(error.detail.contains("language.txt"), "{error}");
+        assert_eq!(read_version(&root), NEW_VERSION);
+        assert_eq!(read_version(&backup), OLD_VERSION);
+    };
+    fs::create_dir(&old).unwrap();
+    expect_failure();
+    fs::remove_dir(&old).unwrap();
+    write_file(&old, "ja");
+    fs::create_dir(&current).unwrap();
+    expect_failure();
+    assert_eq!(fs::read(&old).unwrap(), b"ja");
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::remove_dir(&current).unwrap();
+        write_file(&current, "auto");
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&current)
+            .unwrap();
+        expect_failure();
+        drop(lock);
+        assert_eq!(fs::read(&current).unwrap(), b"auto");
+        assert_eq!(fs::read(&old).unwrap(), b"ja");
+    }
 }
 
 #[test]

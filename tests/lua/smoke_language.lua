@@ -47,6 +47,7 @@ local function inspect_uosc()
     local search = table.concat(get_languages(), ',')
     assert(search == 'chs,sc,zh-cn,chi,zh,zh-tw,cht,zho,ze,eng,zh-hans,zh,en', search)
     assert(mp.get_property('alang') == 'chs,sc,zh-cn,chi,zh,zh-tw,cht,zho,ze,eng')
+    assert(mp.get_property('slang') == 'chs,sc,zh-cn,chi,zh,zh-tw,cht,zho,ze,eng')
     assert(mp.get_property('sub-codepage') == 'GB18030')
     assert(mp.get_property('sub-font') == 'LXGW WenKai Mono Lite')
 end

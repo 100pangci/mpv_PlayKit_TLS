@@ -12,11 +12,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'language.ps1')
 $script:ProgId = 'mpv-playkit.umpv'
 $script:PackageRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $InstallDir) { $InstallDir = $script:PackageRoot }
 $InstallDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+. (Join-Path $PSScriptRoot 'language.ps1') -PreferenceRoot $InstallDir
 
 function Write-Log {
     param([string]$Message)

@@ -480,7 +480,7 @@ class LuaReplayTests(unittest.TestCase):
             if candidates:
                 mpv = str(candidates[-1])
         cls.runner = mpv
-        cls.lua = mpv if mpv and Path(mpv).name.lower() in {"luajit", "lua"} else None
+        cls.lua = mpv if mpv and Path(mpv).name.lower().removesuffix(".exe") in {"luajit", "lua"} else None
 
     def test_production_lua_replay_suite_passes(self) -> None:
         if not self.runner:
