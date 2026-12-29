@@ -14,6 +14,16 @@ end
 
 local phase, shots, start = 1, 0, 0
 local function key(name) mp.commandv('keypress', name) end
+-- uosc publishes menu/type before it measures the translated labels and
+-- installs the menu bindings. An early ESC would only leave fullscreen.
+local function menu_owns_escape()
+    for _, binding in ipairs(mp.get_property_native('input-bindings', {})) do
+        if binding.key == 'ESC' and binding.owner == 'uosc'
+            and binding.cmd:find('script-binding uosc/menu-esc', 1, true) then return true end
+    end
+    return false
+end
+
 local function check()
     local menu = mp.get_property_native('user-data/uosc/menu/type')
     local top = mp.get_property_native('ontop')
@@ -28,10 +38,10 @@ local function check()
         mp.commandv('keydown', 'MBTN_RIGHT')
         mp.commandv('keyup', 'MBTN_RIGHT')
     elseif phase == 3 then
-        if menu ~= 'menu' then return end
+        if menu ~= 'menu' or not menu_owns_escape() then return end
         key('ESC')
     elseif phase == 4 then
-        if menu == 'menu' then return end
+        if menu == 'menu' or menu_owns_escape() then return end
         assert(border and not top)
         key('Alt+p')
     elseif phase == 5 then
