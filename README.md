@@ -2,9 +2,11 @@
 
 <a name="project-top"></a>
 
+**简体中文** · [繁體中文](README.zh-Hant.md) · [English](README.en.md) · [日本語](README.ja.md)
+
 <p align="center"><img src=".github/readme-banner.svg" width="100%" alt="Media / Windows + Linux — A portable cinema"></p>
 
-<p align="center"><a href="#guide-2">下载与使用</a> &nbsp; · &nbsp; <a href="#guide-3">播放增强</a> &nbsp; · &nbsp; <a href="#guide-4">更新策略</a></p>
+<p align="center"><a href="#guide-1">来源声明</a> &nbsp; · &nbsp; <a href="#guide-2">下载与使用</a> &nbsp; · &nbsp; <a href="#guide-3">播放增强</a> &nbsp; · &nbsp; <a href="#guide-4">更新策略</a></p>
 
 面向 Windows x64 与 Linux x64 的便携式 mpv 发行版。本仓库只保存配置、原创 Lua、
 平台适配、构建脚本和上游来源定义；mpv、yt-dlp、uosc、字体等第三方文件在构建时
@@ -44,6 +46,8 @@ profiles、截图、yt-dlp 在线播放和播放器内更新检测。所有历�
 CC BY-NC-SA 4.0，k7/QCOM/ESPCN/LUT/Shadertoy 等来源或授权不明）。这些文件不会
 进入仓库或构建产物；随包的 AI shader 权重内嵌在 GLSL/.hook 中，并单独记录模型
 来源与许可证。
+
+<a name="guide-1"></a>
 
 ## 来源声明
 
