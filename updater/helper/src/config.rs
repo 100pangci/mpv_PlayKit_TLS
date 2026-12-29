@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use crate::i18n::text as tr;
 use crate::patch::{
     LineOp, LineOpKind, MatchMode, PatchDoc, PatchEntry, PatchItem, PatchOp, Selector, SelectorKind,
 };
@@ -189,7 +190,7 @@ impl ConfigDoc {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         if text.contains('\0') {
             return Err(Failure::failed(
-                "配置文件包含无效字符。",
+                "error.config_char",
                 "config contains a NUL byte",
             ));
         }
@@ -214,13 +215,10 @@ impl ConfigDoc {
 
     pub fn read(path: &Path, kind: ConfigKind) -> Result<Self> {
         let bytes = std::fs::read(path).map_err(|error| {
-            Failure::failed("读取配置文件失败。", format!("{}: {error}", path.display()))
+            Failure::failed("error.config_read", format!("{}: {error}", path.display()))
         })?;
         let text = String::from_utf8(bytes).map_err(|error| {
-            Failure::failed(
-                "配置文件不是有效的 UTF-8。",
-                format!("{}: {error}", path.display()),
-            )
+            Failure::failed("error.config_utf", format!("{}: {error}", path.display()))
         })?;
         Self::parse(&text, kind)
     }
@@ -301,7 +299,7 @@ impl ConfigDoc {
     fn validate_key_entry(&self, entry: &PatchEntry, patch: &PatchDoc) -> Result<()> {
         if entry.section.is_some() && !self.kind.allows_sections() {
             return Err(Failure::blocked(
-                "用户 patch 使用了不支持的配置段。",
+                "error.config_section",
                 format!(
                     "{}:{}: [{}] is not valid for {}",
                     patch.source,
@@ -313,7 +311,7 @@ impl ConfigDoc {
         }
         if !self.kind.validate_key(&entry.key) {
             return Err(Failure::blocked(
-                "用户 patch 包含无效的配置键。",
+                "error.config_key",
                 format!("{}:{}: key {:?}", patch.source, entry.line, entry.key),
             ));
         }
@@ -323,7 +321,7 @@ impl ConfigDoc {
     fn validate_line_op(&self, op: &LineOp, patch: &PatchDoc) -> Result<()> {
         if op.section.is_some() && !self.kind.allows_sections() {
             return Err(Failure::blocked(
-                "用户 patch 的行操作使用了不支持的配置段。",
+                "error.line_section",
                 format!(
                     "{}:{}: [{}] is not valid for {}",
                     patch.source,
@@ -464,11 +462,9 @@ impl ConfigDoc {
     fn remove(&mut self, entry: &PatchEntry, warnings: &mut Vec<String>) {
         let section = entry.section.as_deref();
         let Some((start, end)) = self.scope_bounds(section) else {
-            warnings.push(format!(
-                "{}: [{}] 配置段不存在，无法删除 {}",
-                entry.key,
-                section.unwrap_or("global"),
-                entry.key
+            warnings.push(tr(
+                "warning.remove_section",
+                &[&entry.key, section.unwrap_or("global"), &entry.key],
             ));
             return;
         };
@@ -481,10 +477,9 @@ impl ConfigDoc {
             }
         }
         if indices.is_empty() {
-            warnings.push(format!(
-                "{}: 要删除的键不存在（[{}]）",
-                entry.key,
-                section.unwrap_or("global")
+            warnings.push(tr(
+                "warning.remove_key",
+                &[&entry.key, section.unwrap_or("global")],
             ));
             return;
         }
@@ -541,10 +536,7 @@ impl ConfigDoc {
             }
             LineOpKind::Append => {
                 let Some((start, end)) = self.line_scope(op, patch)? else {
-                    warnings.push(format!(
-                        "{}:{}: 配置段不存在，@append 已跳过",
-                        patch.source, op.line
-                    ));
+                    warnings.push(tr("warning.append", &[&patch.source, &op.line.to_string()]));
                     return Ok(());
                 };
                 let mut last = end;
@@ -559,9 +551,9 @@ impl ConfigDoc {
             }
             LineOpKind::Prepend => {
                 let Some((start, end)) = self.line_scope(op, patch)? else {
-                    warnings.push(format!(
-                        "{}:{}: 配置段不存在，@prepend 已跳过",
-                        patch.source, op.line
+                    warnings.push(tr(
+                        "warning.prepend",
+                        &[&patch.source, &op.line.to_string()],
                     ));
                     return Ok(());
                 };
@@ -582,7 +574,7 @@ impl ConfigDoc {
                     None => {
                         if matches.len() > 1 {
                             return Err(Failure::blocked(
-                                "用户 patch 的 @splice 匹配到多处相同内容。",
+                                "error.splice_multi",
                                 format!(
                                     "{}:{}: {} matches; add occurrence=",
                                     patch.source,
@@ -614,21 +606,18 @@ impl ConfigDoc {
                 if op.lines.is_empty() {
                     // A deletion is idempotent: once the old block is gone,
                     // there is nothing left to do.
-                    warnings.push(format!(
-                        "{}:{}: @splice 目标已不存在或已删除，已跳过",
-                        patch.source, op.line
+                    warnings.push(tr(
+                        "warning.splice_deleted",
+                        &[&patch.source, &op.line.to_string()],
                     ));
                     return Ok(());
                 }
                 if find_block(&self.lines, start, end, &op.lines, op.match_mode).is_empty() {
                     if op.optional {
-                        warnings.push(format!(
-                            "{}:{}: @splice 的目标已不存在，已跳过",
-                            patch.source, op.line
-                        ));
+                        warnings.push(tr("warning.splice", &[&patch.source, &op.line.to_string()]));
                     } else {
                         return Err(Failure::blocked(
-                            "用户 patch 的 @splice 目标不存在。",
+                            "error.splice_missing",
                             format!("{}:{}", patch.source, op.line),
                         ));
                     }
@@ -654,7 +643,7 @@ impl ConfigDoc {
             None => {
                 if matches.len() > 1 {
                     return Err(Failure::blocked(
-                        "用户 patch 的选择器匹配到多处内容。",
+                        "error.selector_multi",
                         format!(
                             "{}:{}: {} matches; add [n] to the selector",
                             patch.source,
@@ -668,11 +657,11 @@ impl ConfigDoc {
         };
         if selected.is_none() {
             if op.optional || op.kind == LineOpKind::Delete {
-                warnings.push(format!("{}:{}: 目标不存在，已跳过", patch.source, op.line));
+                warnings.push(tr("warning.skip", &[&patch.source, &op.line.to_string()]));
                 return Ok(None);
             }
             return Err(Failure::blocked(
-                "用户 patch 的选择器目标不存在。",
+                "error.selector_missing",
                 format!("{}:{}", patch.source, op.line),
             ));
         }
@@ -683,7 +672,7 @@ impl ConfigDoc {
         let bounds = self.scope_bounds(op.section.as_deref());
         if bounds.is_none() && !op.optional {
             return Err(Failure::blocked(
-                "用户 patch 的配置段不存在。",
+                "error.section_missing",
                 format!("{}:{}", patch.source, op.line),
             ));
         }
@@ -696,7 +685,7 @@ impl ConfigDoc {
                 Some(bounds) => Ok(bounds),
                 None if op.optional => Ok((0, 0)),
                 None => Err(Failure::blocked(
-                    "用户 patch 的配置段不存在。",
+                    "error.section_missing",
                     format!("{}:{}", patch.source, op.line),
                 )),
             };
@@ -1201,7 +1190,7 @@ fn capture_line_diff(current: &ConfigDoc, generated: &ConfigDoc) -> Result<Vec<L
     let columns = new.len().saturating_add(1);
     if rows.saturating_mul(columns) > 4_000_000 {
         return Err(Failure::blocked(
-            "配置文件过大，无法安全地自动捕获行级修改。",
+            "error.config_size",
             format!(
                 "{}: {} x {} lines",
                 generated.kind.name(),
@@ -1272,7 +1261,7 @@ fn capture_line_diff(current: &ConfigDoc, generated: &ConfigDoc) -> Result<Vec<L
             let new_text = new_lines.iter().any(is_significant_text);
             if old_text || new_text {
                 return Err(Failure::blocked(
-                    "无法自动捕获同一处同时修改配置键和注释的编辑，更新已停止。",
+                    "error.mixed_edit",
                     format!(
                         "{}: old lines {}-{}, new lines {}-{}; move the comment edit away from the key edit or save a manual patch",
                         current.kind.name(),
@@ -1470,7 +1459,7 @@ pub fn verify_capture(
     check.apply(&patch)?;
     if !semantically_equal(&check, current) {
         return Err(Failure::blocked(
-            "自动捕获的配置修改无法完整重放，更新已停止。",
+            "error.edit_replay",
             format!(
                 "{}: capture round-trip mismatch; save a manual patch for this edit",
                 current.kind.name()

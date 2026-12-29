@@ -60,6 +60,12 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Compile Python modules
         run: python -m compileall -q build tests
+      - name: Test key inspector with standard Lua 5.3 and 5.4
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lua5.3 lua5.4
+          lua5.3 tests/lua/test_inspector.lua
+          lua5.4 tests/lua/test_inspector.lua
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
@@ -107,6 +113,12 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
+      - name: Test Windows installers with Windows PowerShell 5.1
+        run: >-
+          python tests/run_required.py
+          test_build.InstallerTests
+          test_update_languages.NativeLanguageTests
+          test_installer_languages.InstallerLanguageTests
       - name: Download candidate lock
         if: inputs.lock_artifact != ''
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -164,6 +176,8 @@ jobs:
           --out dist/stage/windows-x64
           --helper dist/updater/windows-x64/playkit-updater.exe
           --source-sha "${{ inputs.source_sha || github.sha }}"
+      - name: Test fetched Eisa01 scripts and extracted uosc catalogs
+        run: python tests/run_required.py test_player_languages
       - name: Smoke test
         run: python -m build.smoke --stage dist/stage/windows-x64 --platform windows-x64
       - name: Package
@@ -260,6 +274,8 @@ jobs:
           --out dist/stage/linux-x64
           --helper dist/updater/linux-x64/playkit-updater
           --source-sha "${{ inputs.source_sha || github.sha }}"
+      - name: Test fetched Eisa01 scripts and extracted uosc catalogs
+        run: python tests/run_required.py test_player_languages
       - name: Smoke test
         run: python -m build.smoke --stage dist/stage/linux-x64 --platform linux-x64
       - name: Package

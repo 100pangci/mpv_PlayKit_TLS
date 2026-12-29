@@ -1058,7 +1058,6 @@ function Gestures:lock_horizontal(round, point, now, actions)
 			self.hint_epoch = ctx.epoch
 			self:action(actions, {
 				type = "feedback", kind = "seek_unavailable",
-				text = "当前媒体不可跳转",
 			})
 		end
 		return

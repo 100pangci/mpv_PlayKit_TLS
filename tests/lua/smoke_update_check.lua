@@ -3,10 +3,12 @@
 local player = require "mp"
 local utils = require "mp.utils"
 local checker = player.command_native({ "expand-path", "~~/scripts/update-check.lua" })
+local resource_dir = player.command_native({ "expand-path", "~~/playkit/" })
+local real_open = io.open
 local status_path = "~~/.playkit/update-status.json"
 local ack_path = "~~/.playkit/update-exit-ack"
 
-local function setup()
+local function setup(language, disabled)
 	local state = { bindings = {}, timers = {}, properties = {}, launches = {}, now = 0 }
 	local files = {
 		["~~/../playkit-version.json"] = '{"playkit_version":"ci"}',
@@ -15,6 +17,9 @@ local function setup()
 	}
 	state.files = files
 	io.open = function(path, mode)
+		if path:sub(1, #resource_dir) == resource_dir and path:match("%.json$") and mode == "rb" then
+			return real_open(path, mode)
+		end
 		if mode == "wb" then
 			assert(path == ack_path)
 			if state.ack_error then return nil end
@@ -30,13 +35,14 @@ local function setup()
 	os.remove = function(path) files[path] = nil end
 	package.loaded["mp.options"] = {
 		read_options = function(opts)
+			opts.enabled = not disabled
 			opts.install_enabled = false
 			opts.wait_timeout = 3
 		end,
 	}
 	package.loaded.mp = {
 		msg = player.msg,
-		osd_message = function() end,
+		osd_message = function(message) state.osd = message end,
 		get_time = function() return state.now end,
 		get_property = function(name) return state.properties[name] end,
 		add_key_binding = function(_, name, fn) state.bindings[name] = fn end,
@@ -47,6 +53,9 @@ local function setup()
 		end,
 		commandv = function(cmd) assert(cmd == "quit"); state.quit = true end,
 		command_native = function(cmd)
+			if cmd[1] == "expand-path" and cmd[2]:match("^~~/playkit/") then
+				return player.command_native(cmd)
+			end
 			if cmd[1] == "expand-path" then return cmd[2] end
 			table.insert(state.launches, cmd)
 			return { status = state.spawn_error and -3 or 0 }
@@ -56,7 +65,15 @@ local function setup()
 			done(true, { status = 0 })
 		end,
 	}
+	-- Each simulated launch gets a fresh locale, even in this one Lua VM.
+	local get_native = player.get_property_native
+	player.get_property_native = function(name, ...)
+		if name == "options/script-opts" then return { ["playkit-language"] = language or "en" } end
+		return get_native(name, ...)
+	end
+	package.loaded["playkit.i18n"] = nil
 	dofile(checker)
+	player.get_property_native = get_native
 	return state
 end
 
@@ -72,6 +89,34 @@ local function check_worker(state, action)
 end
 
 local function test()
+	local off = setup("ja", true)
+	assert(not next(off.timers) and not next(off.launches) and not next(off.bindings))
+	for _, sample in ipairs({
+		{"en", "Starting rollback", "Updated to", "Download verification failed"},
+		{"zh-Hans", "正在启动回滚", "已更新到", "下载文件校验失败"},
+		{"zh-Hant", "正在準備還原", "已更新至", "下載檔案驗證失敗"},
+		{"ja", "復元を開始", "に更新しました", "ダウンロードの検証に失敗"},
+	}) do
+		local session = setup(sample[1])
+		session.bindings.rollback()
+		assert(session.osd:find(sample[2], 1, true), session.osd)
+		local function receive(status)
+			session.files[status_path] = utils.format_json(status)
+			session.poll()
+			assert(not session.quit)
+		end
+		receive({state="downloading", message="正在下载更新 50%（2 / 4）", progress=50})
+		local _, count = session.osd:gsub("50%%", "")
+		assert(count == 1, session.osd)
+		receive({state="ready", message="已更新到 2026.12。"})
+		assert(session.osd:find(sample[3], 1, true) and session.osd:find("2026.12",1,true), session.osd)
+		receive({state="ready", message="fallback", message_id="status.installed", message_args={"%s.mkv"}})
+		assert(session.osd:find(sample[3], 1, true) and session.osd:find("%s.mkv",1,true), session.osd)
+		receive({state="ready", message_id="future", message="detail 100%"})
+		assert(session.osd=="detail 100%")
+		receive({state="failed", message_id="error.download_hash", message="waiting"})
+		assert(not session.poll and session.osd:find(sample[4], 1, true), session.osd)
+	end
 	local rollback = setup()
 	rollback.bindings.rollback()
 	local flags = check_worker(rollback, "rollback")

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::text;
 use crate::util::{atomic_write, ensure_dir, human_size, utc_now_iso, Result};
 
 const MAX_LOG_BYTES: u64 = 1024 * 1024;
@@ -78,6 +79,10 @@ pub struct Status {
     pub schema: u32,
     pub state: String,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub message_args: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -111,7 +116,9 @@ impl Reporter {
             status: Status {
                 schema: 1,
                 state: "starting".to_string(),
-                message: "更新器正在启动。".to_string(),
+                message: text("status.start", &[]),
+                message_id: Some("status.start".to_string()),
+                message_args: Vec::new(),
                 detail: None,
                 version,
                 progress: None,
@@ -136,18 +143,20 @@ impl Reporter {
         &self.logger
     }
 
-    pub fn set(
-        &mut self,
-        state: &str,
-        message: impl Into<String>,
-        detail: impl Into<Option<String>>,
-    ) {
-        let message = message.into();
-        let detail = detail.into();
+    fn message(&mut self, state: &str, id: &str, args: &[&str]) {
         self.status.state = state.to_string();
-        self.status.message = message.clone();
-        self.status.detail = detail.clone();
+        self.status.message_id = Some(id.to_string());
+        self.status.message_args = args.iter().map(|s| s.to_string()).collect();
+        self.status.message = text(id, args);
         self.status.updated_at = utc_now_iso();
+        self.status.progress = None;
+        self.status.detail = None;
+    }
+
+    pub fn report(&mut self, state: &str, id: &str, args: &[&str], detail: Option<String>) {
+        self.message(state, id, args);
+        self.status.detail = detail.clone();
+        let message = &self.status.message;
         match detail {
             Some(detail) => self.logger.info(format!("{state}: {message} ({detail})")),
             None => self.logger.info(format!("{state}: {message}")),
@@ -159,20 +168,17 @@ impl Reporter {
         let percent = total
             .filter(|total| *total > 0)
             .map(|total| ((downloaded.saturating_mul(100) / total).min(100)) as u32);
-        let message = match (percent, total) {
-            (Some(percent), Some(total)) => format!(
-                "正在下载更新 {percent}%（{} / {}）",
-                human_size(downloaded),
-                human_size(total)
+        let size = human_size(downloaded);
+        match (percent, total) {
+            (Some(percent), Some(total)) => self.message(
+                "downloading",
+                "status.progress",
+                &[&percent.to_string(), &size, &human_size(total)],
             ),
-            _ => format!("正在下载更新（{}）", human_size(downloaded)),
-        };
+            _ => self.message("downloading", "status.bytes", &[&size]),
+        }
         let changed = self.last_progress != percent;
-        self.status.state = "downloading".to_string();
-        self.status.message = message;
         self.status.progress = percent;
-        self.status.detail = None;
-        self.status.updated_at = utc_now_iso();
         self.last_progress = percent;
         self.flush(changed || self.last_write.elapsed().as_millis() >= 900);
     }
@@ -183,16 +189,6 @@ impl Reporter {
             self.logger.warn(warning);
         }
         self.flush(false);
-    }
-
-    pub fn finish(
-        &mut self,
-        state: &str,
-        message: impl Into<String>,
-        detail: impl Into<Option<String>>,
-    ) {
-        self.set(state, message, detail);
-        self.flush(true);
     }
 
     pub fn flush(&mut self, force: bool) {
@@ -208,13 +204,13 @@ impl Reporter {
             }
             Err(error) => {
                 self.logger
-                    .error(format!("status serialization failed: {error}"));
+                    .error(text("warning.status_encode", &[&error.to_string()]));
                 return;
             }
         };
         if let Err(error) = atomic_write(&self.path, &data) {
             self.logger
-                .warn(format!("could not write status file: {}", error.detail));
+                .warn(text("warning.status_write", &[&error.detail]));
         }
         self.last_write = std::time::Instant::now();
     }
@@ -232,7 +228,7 @@ pub fn read_status(path: &Path) -> Result<Option<Status>> {
         .map_err(|error| crate::util::io_context(&format!("read {}", path.display()), error))?;
     let status: Status = serde_json::from_slice(&data).map_err(|error| {
         crate::util::Failure::failed(
-            "更新状态文件格式错误。",
+            "error.status_format",
             format!("{}: {error}", path.display()),
         )
     })?;
@@ -249,11 +245,23 @@ mod tests {
         let dir = tempdir().unwrap();
         let logger = Logger::new(dir.path().join("updater.log"), true);
         let mut reporter = Reporter::new(dir.path(), Some("2026.11".to_string()), logger);
-        reporter.set("downloading", "下载中", None);
+        reporter.report("downloading", "status.release", &[], None);
         reporter.progress(50, Some(100));
         let status = read_status(reporter.status_path()).unwrap().unwrap();
         assert_eq!(status.state, "downloading");
         assert_eq!(status.progress, Some(50));
+        assert_eq!(status.message_id.as_deref(), Some("status.progress"));
+        assert_eq!(status.message_args[0], "50");
+        let mut legacy = serde_json::to_value(&status).unwrap();
+        legacy.as_object_mut().unwrap().remove("message_id");
+        legacy.as_object_mut().unwrap().remove("message_args");
+        let old = serde_json::from_value::<Status>(legacy).unwrap();
+        assert!(old.message_id.is_none());
+        assert!(old.message_args.is_empty());
+        reporter.report("verifying", "status.verify", &[], None);
+        let next = read_status(reporter.status_path()).unwrap().unwrap();
+        assert!(next.message_args.is_empty());
+        assert!(next.progress.is_none());
         assert_eq!(status.version.as_deref(), Some("2026.11"));
     }
 

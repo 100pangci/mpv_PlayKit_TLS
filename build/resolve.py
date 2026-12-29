@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .common import DEFAULT_LOCK, MANIFEST_DIR, fail, load_manifests, log, now_iso, read_json, run_cli, write_json
 from .inputs import compute_inputs_hash
+from . import patch_eisa
 from .upstream import build_lock, lock_hash
 
 
@@ -54,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
         selected_components = {identifier: components[identifier] for identifier in requested}
 
     lock = build_lock(repository, selected_components, args.generated_at or now_iso())
+    if patch_eisa.COMPONENT in selected_components:
+        patch_eisa.check_source(selected_components[patch_eisa.COMPONENT], lock["components"][patch_eisa.COMPONENT])
     if requested:
         # Target a lock update at new or changed components without refreshing
         # unrelated floating "latest" releases in the same commit.

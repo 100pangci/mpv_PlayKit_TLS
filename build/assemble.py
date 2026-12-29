@@ -41,8 +41,12 @@ from .helper import (
     helper_version,
     umpv_filename,
 )
+from . import i18n
 from .inputs import compute_inputs_hash
+from .patch_eisa import COMPONENT as EISA, check_source, patch_eisa
 from .patch_uosc import patch_uosc
+from .patch_uosc_i18n import patch_uosc_i18n
+from .uosc_languages import install_uosc_languages
 from .patch_uosc_touch import TOUCH_FILES, install_touch_modules, patch_uosc_touch
 from .shaders import shader_targets
 from .userstate import write_inventory, write_package_state
@@ -51,6 +55,10 @@ LAUNCHER = """#!/bin/sh
 # mpv PlayKit launcher for Linux.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# A child relaunched by the updater inherits our internal LC_ALL.
+if [ "${PLAYKIT_LC_MESSAGES+x}" != x ]; then
+    export PLAYKIT_LC_MESSAGES="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+fi
 export LC_ALL=C.UTF-8
 export DISABLE_AUTO_UPDATES=1
 export PATH="$HERE:$HERE/mpv/bin:$PATH"
@@ -63,6 +71,9 @@ README_TEMPLATE = """mpv PlayKit {version} ({platform})
 ====
 Windows: 双击 mpv.exe
 Linux:   在终端运行 ./mpv-playkit
+
+界面语言默认跟随系统。右键 → 工具 → 界面语言 / Language，选择后重启。
+Right-click → Tools → Language. Choose Auto or a language and restart mpv.
 
 Windows 可选安装
 ================
@@ -352,6 +363,10 @@ def write_metadata(
                         "size": item.get("size"),
                         "license": item.get("license"),
                         "source_url": item.get("url"),
+                        **({
+                            "shipped_sha256": sha256_file(stage / item["target"]),
+                            "shipped_size": (stage / item["target"]).stat().st_size,
+                        } if identifier == EISA else {}),
                     }
                     for item in entry.get("files", [])
                 ],
@@ -595,6 +610,8 @@ def main(argv: list[str] | None = None) -> int:
         if identifier not in fetched:
             fail(f"{identifier}: not fetched for {args.platform}")
         if component.get("kind") == "raw-files":
+            if identifier == EISA:
+                check_source(component, lock["components"][identifier], fetched[identifier])
             install_raw_component(stage, component, fetched[identifier], work)
             continue
         source_root, _ = component_source(
@@ -602,9 +619,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         install_component(stage, component, source_root, work, args.platform)
 
-    # uosc is fetched from upstream; the build applies our small automatic
-    # UI-scale patch to main.lua (see build/patch_uosc.py and THIRD_PARTY.md).
+    # Apply local changes only after the original locked assets pass verification.
+    i18n.prepare(stage)
+    patch_eisa(stage)
     patch_uosc(stage)
+    patch_uosc_i18n(stage)
+    install_uosc_languages(stage)
 
     # Windows-only native touch integration: install the original modules
     # inside uosc/lib and patch uosc's touch/mouse bridge.  Linux products do

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -90,7 +91,9 @@ class ScreenshotToolsBehaviourTests(unittest.TestCase):
         self.assertIn('format_crop(job.region)', text)
         self.assertIn('pcall(mp.set_property, "video-crop", context.original_crop)', text)
         self.assertIn("function validate_region", text)
-        self.assertIn("截图区域超出视频范围", text)
+        self.assertIn('t("region_bounds", width, height)', text)
+        strings = json.loads((CONFIG.parent.parent / "playkit" / "local.json").read_text("utf-8"))
+        self.assertIn("截图区域超出视频范围", strings["region_bounds"][1])
         # The no-argument menu binding prompts for a rectangle, and a file
         # switch cancels a pending crop capture so the temporary property can
         # never leak onto the next file.
@@ -162,7 +165,7 @@ class ScreenshotToolsBehaviourTests(unittest.TestCase):
             '"[vid" .. index',
             'inputs[#inputs + 1] = "[" .. label .. "]"',
             'table.concat(chains, ";")',
-            "未找到随包 mpv，且 PATH 中没有可用的 ffmpeg",
+            't("stitch_missing")',
         ):
             self.assertIn(marker, text)
         self.assertIn("~~/../mpv.exe", text)

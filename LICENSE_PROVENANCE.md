@@ -61,15 +61,24 @@ part of mpv (GPL-2.0-or-later / LGPL-2.1-or-later), not from the unlicensed
 baseline `Logo.lua`. The Lua drawing code is original; mpv's license texts are
 shipped in `licenses/`.
 
-uosc itself is downloaded from the upstream release at build time and then
-receives one documented patch: `build/patch_uosc.py` adds the automatic
-UI-scale mode (`scale=0`) to `scripts/uosc/main.lua`, with a prominent
-modification notice and date in the file. All other uosc files stay upstream
-verbatim, and the patched Lua source ships in every package. Its bundled
+uosc is downloaded from the upstream release at build time. Each package
+includes the automatic UI-scale patch (`build/patch_uosc.py`) and the language
+hooks (`build/patch_uosc_i18n.py`). `build/uosc_languages.py` extends both
+Chinese catalogs and supplies a Japanese catalog. Windows packages also apply
+`build/patch_uosc_touch.py`. The modified Lua source ships with dated notices.
+[THIRD_PARTY.md](THIRD_PARTY.md) lists the files and the
+[language guide](docs/i18n.md) describes the build checks. The bundled
 `lib/fzy.lua` (MIT) and the MPL-2.0 FFI snippet in `lib/utils.lua`
 keep their in-file notices, and their full license texts are added to
-`licenses/uosc/`. The repository's original code is licensed under
-GPL-3.0-or-later; every third-party component remains under its own upstream
+`licenses/uosc/`.
+
+SimpleHistory and SimpleBookmark come from the pinned Eisa01/mpv-scripts
+commit under BSD-2-Clause. `build/patch_eisa.py` checks each original script
+and the localized result. [The hash record](docs/history-i18n.md) describes
+the edits and the archived license notice.
+
+The repository's original code is licensed under GPL-3.0-or-later.
+Every third-party component remains under its own upstream
 license, recorded in `sources.lock.json`, `THIRD_PARTY.md`, and the package's
 `licenses/INDEX.json`. See `docs/lua-disposition.md` for the full mapping and
 `NOTICE` for the third-party boundary and corresponding-source information.

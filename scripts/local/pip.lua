@@ -5,10 +5,12 @@
 -- corner window, remembers every window-related property it touches, and
 -- restores the exact previous values when picture-in-picture is turned off.
 --
--- Loading the script only reads options and registers bindings.  It never
+-- Loading reads options and UI strings and registers bindings.  It never
 -- creates directories, writes files or starts subprocesses.
 
 local mp = require "mp"
+local ui = dofile(mp.command_native({ "expand-path", "~~/playkit/i18n.lua" }))
+local t = ui.module("local")
 local msg = require "mp.msg"
 local mp_options = require "mp.options"
 
@@ -40,10 +42,10 @@ local POSITIONS = {
 }
 
 local POSITION_LABELS = {
-	["bottom-right"] = "右下角",
-	["bottom-left"] = "左下角",
-	["top-right"] = "右上角",
-	["top-left"] = "左上角",
+	["bottom-right"] = t("pip_br"),
+	["bottom-left"] = t("pip_bl"),
+	["top-right"] = t("pip_tr"),
+	["top-left"] = t("pip_tl"),
 }
 
 local function trim(value)
@@ -174,7 +176,7 @@ end
 local function compute_geometry(config, display_width, display_height, aspect)
 	if type(display_width) ~= "number" or type(display_height) ~= "number"
 		or display_width <= 0 or display_height <= 0 then
-		return nil, "当前无法获取屏幕尺寸，画中画不可用"
+		return nil, t("pip_unavailable")
 	end
 
 	local width = math.floor(display_width * config.width_percent / 100 + 0.5)
@@ -334,7 +336,7 @@ local function apply_geometry()
 	local display_width, display_height = display_size()
 	if not display_width then
 		msg.warn("pip: display size is unavailable; keeping the current window")
-		osd("无法获取屏幕尺寸，画中画窗口保持不变", 3500)
+		osd(t("pip_no_resize"), 3500)
 		return false
 	end
 	local aspect = video_aspect() or window_aspect()
@@ -351,7 +353,7 @@ local function apply_geometry()
 	local ok, err = pcall(mp.set_property_native, "geometry", format_geometry(target))
 	if not ok then
 		msg.warn("pip: could not update the window geometry: " .. tostring(err))
-		osd("更新画中画窗口失败：" .. tostring(err), 4500)
+		osd(t("pip_update_error", tostring(err)), 4500)
 		return false
 	end
 	return true
@@ -359,24 +361,24 @@ end
 
 local function enter_pip()
 	if state.active then
-		osd("画中画已开启", 2000)
+		osd(t("pip_active"), 2000)
 		return
 	end
 	local display_width, display_height = display_size()
 	if not display_width then
-		osd("当前无法获取屏幕尺寸，画中画不可用", 4000)
+		osd(t("pip_unavailable"), 4000)
 		return
 	end
 	local fullscreen = mp.get_property_bool("fullscreen", false) == true
 	if fullscreen and not settings.exit_fullscreen then
-		osd("当前处于全屏，请先退出全屏或启用 exit_fullscreen", 4000)
+		osd(t("pip_fullscreen"), 4000)
 		return
 	end
 	local aspect = video_aspect() or window_aspect()
 		or (display_width / display_height)
 	local target = compute_geometry(settings, display_width, display_height, aspect)
 	if not target then
-		osd("当前无法获取屏幕尺寸，画中画不可用", 4000)
+		osd(t("pip_unavailable"), 4000)
 		return
 	end
 
@@ -409,14 +411,14 @@ local function enter_pip()
 	local function fail(detail)
 		rollback()
 		msg.error("pip: could not enter picture-in-picture: " .. tostring(detail))
-		osd("进入画中画失败：" .. tostring(detail), 5000)
+		osd(t("pip_error", tostring(detail)), 5000)
 	end
 
 	local exited_fullscreen = false
 	if fullscreen then
 		local ok, err = apply("fullscreen", false)
 		if not ok then
-			fail("无法退出全屏：" .. tostring(err))
+			fail(t("pip_fullscreen_error", tostring(err)))
 			return
 		end
 		exited_fullscreen = true
@@ -424,29 +426,29 @@ local function enter_pip()
 
 	local ok, err = apply("window-maximized", false)
 	if not ok then
-		fail("无法取消窗口最大化：" .. tostring(err))
+		fail(t("pip_maximized_error", tostring(err)))
 		return
 	end
 	for _, name in ipairs({ "autofit", "autofit-larger", "autofit-smaller" }) do
 		local applied, apply_err = apply(name, "0x0")
 		if not applied then
-			fail("无法清除自动适配：" .. tostring(apply_err))
+			fail(t("pip_autofit_error", tostring(apply_err)))
 			return
 		end
 	end
 	ok, err = apply("border", settings.border)
 	if not ok then
-		fail("无法设置窗口边框：" .. tostring(err))
+		fail(t("pip_border_error", tostring(err)))
 		return
 	end
 	ok, err = apply("ontop", settings.ontop)
 	if not ok then
-		fail("无法设置窗口置顶：" .. tostring(err))
+		fail(t("pip_ontop_error", tostring(err)))
 		return
 	end
 	ok, err = apply("geometry", format_geometry(target))
 	if not ok then
-		fail("无法设置窗口位置：" .. tostring(err))
+		fail(t("pip_position_error", tostring(err)))
 		return
 	end
 
@@ -455,8 +457,7 @@ local function enter_pip()
 	state.target = target
 	state.in_fullscreen = false
 
-	osd(string.format(
-		"已进入画中画（%s，%dx%d）",
+	osd(t("pip_enter",
 		POSITION_LABELS[settings.position], target.w, target.h
 	), 3000)
 
@@ -469,7 +470,7 @@ end
 
 local function exit_pip()
 	if not state.active then
-		osd("画中画未开启", 2000)
+		osd(t("pip_inactive"), 2000)
 		return
 	end
 	state.active = false
@@ -506,9 +507,9 @@ local function exit_pip()
 	end
 
 	if failures > 0 then
-		osd(string.format("已退出画中画，%d 项窗口设置未能恢复", failures), 4500)
+		osd(t("pip_restore_error", failures), 4500)
 	else
-		osd("已退出画中画", 2500)
+		osd(t("pip_exit"), 2500)
 	end
 end
 
@@ -522,13 +523,12 @@ end
 
 local function status()
 	if state.active and state.target ~= nil then
-		osd(string.format(
-			"画中画：已开启，位置：%s，尺寸：%dx%d",
+		osd(t("pip_status",
 			POSITION_LABELS[settings.position],
 			state.target.w, state.target.h
 		), 3000)
 	else
-		osd("画中画：未开启", 2000)
+		osd(t("pip_inactive"), 2000)
 	end
 end
 

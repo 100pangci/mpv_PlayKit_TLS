@@ -3,6 +3,8 @@
 -- code from the historical baseline script.
 
 local mp = require "mp"
+local ui = dofile(mp.command_native({ "expand-path", "~~/playkit/i18n.lua" }))
+local t = ui.module("local")
 local options = require "mp.options"
 local utils = require "mp.utils"
 
@@ -100,10 +102,12 @@ local function clear_state()
 	state = {}
 	os.remove(temp_path)
 	local ok, err = os.remove(state_path)
-	if not ok and err then
+	if not ok and err and utils.file_info(state_path) then
 		mp.msg.warn("Could not clear saved properties: " .. tostring(err))
+		mp.osd_message(t("props_error", tostring(err)), 4)
+		return
 	end
-	mp.osd_message("Saved player properties cleared. They remain disabled until restart.", 3)
+	mp.osd_message(t("props_cleared"), 3)
 end
 
 state = read_state()

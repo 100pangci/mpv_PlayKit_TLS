@@ -70,8 +70,8 @@ wait_timeout=600
    `repair-auto`。
 6. 只有以上条件都满足，才在启动 4 秒后或用户手动触发时调用 curl/wget。
 
-因此 `enabled=no` 时不会创建或修改状态文件，也不会读取版本文件之外的路径，
-更不会发起任何网络请求。`install_enabled=no` 在执行“下载并安装更新”时检查，
+因此 `enabled=no` 时检测器不会读取语言资源、版本或状态文件，也不会创建状态文件、
+启动更新器或发起网络请求。`install_enabled=no` 在执行“下载并安装更新”时检查，
 关闭时该菜单项只显示提示。`build/verify.py` 会静态检查
 门禁字符串出现在 `name = "subprocess"` 之前。
 
@@ -155,6 +155,16 @@ helper 等待当前 mpv 退出后再启动一次，让新配置生效。`auto_re
 迁移最新的播放状态，再替换安装目录。
 操作成功后按 `relaunch` 设置决定是否重启。`installed`、`rolled-back`、
 `repaired`、`captured` 为终态并停止轮询。
+
+界面用 `portable_config/playkit/update.json` 中的提示。Rust 编译时内嵌
+`config/common/playkit/helper.json`，确保脱离播放器运行和替换目录期间仍能输出
+完整的 `message`。状态文件还可包含稳定的 `message_id` 与字符串数组
+`message_args`。例如 `status.installed` 传入一个版本号，Lua 用当前会话的
+界面语言重新显示该句，临时指定语言也有效。新增消息须同时维护四语词条，
+Rust 与 Lua 共用的词条只使用 `%s` 和 `%%`。
+
+对没有消息标识的旧 helper，显示层适配已知的旧文案，无法识别时保留原文。
+消息标识、译文和诊断信息均不参与成功、失败或退出决策。
 
 失败时 OSD 只显示简短原因，并提示：
 

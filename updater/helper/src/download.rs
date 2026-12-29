@@ -24,12 +24,12 @@ impl ReleaseLocation {
     pub fn new(repository: &str, tag: &str) -> Result<Self> {
         if !is_valid_repository(repository) {
             return Err(Failure::failed(
-                "更新仓库无效。",
+                "error.repo",
                 format!("repository {repository:?}"),
             ));
         }
         if !valid_tag(tag) {
-            return Err(Failure::failed("更新 tag 无效。", format!("tag {tag:?}")));
+            return Err(Failure::failed("error.tag", format!("tag {tag:?}")));
         }
         Ok(Self {
             repository: repository.to_string(),
@@ -39,10 +39,7 @@ impl ReleaseLocation {
 
     pub fn asset_url(&self, asset: &str) -> Result<Url> {
         if !is_safe_asset_name(asset) {
-            return Err(Failure::failed(
-                "更新资产名无效。",
-                format!("asset {asset:?}"),
-            ));
+            return Err(Failure::failed("error.asset", format!("asset {asset:?}")));
         }
         let mut url = Url::parse("https://github.com/")?;
         // `repository` has already been validated as exactly `owner/name`.
@@ -165,19 +162,19 @@ impl HttpFetcher {
             if (300..400).contains(&status) {
                 if hop == MAX_REDIRECTS {
                     return Err(Failure::failed(
-                        "下载重定向次数过多。",
+                        "error.redirects",
                         format!("{url}: too many redirects"),
                     ));
                 }
                 let location = response.header("location").ok_or_else(|| {
                     Failure::failed(
-                        "下载重定向缺少目标地址。",
+                        "error.redirect_missing",
                         format!("{url}: HTTP {status} without Location"),
                     )
                 })?;
                 let next = current.join(location).map_err(|error| {
                     Failure::failed(
-                        "下载重定向地址无效。",
+                        "error.redirect_url",
                         format!("{url}: {location:?}: {error}"),
                     )
                 })?;
@@ -190,7 +187,7 @@ impl HttpFetcher {
             }
             return Ok(response);
         }
-        Err(Failure::failed("下载重定向次数过多。", format!("{url}")))
+        Err(Failure::failed("error.redirects", format!("{url}")))
     }
 }
 
@@ -210,7 +207,7 @@ impl Fetcher for HttpFetcher {
         if let Some(total) = total {
             if total > max_bytes {
                 return Err(Failure::failed(
-                    "下载内容超过大小限制。",
+                    "error.download_limit",
                     format!("{url}: Content-Length {total} > {max_bytes}"),
                 ));
             }
@@ -218,7 +215,7 @@ impl Fetcher for HttpFetcher {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).map_err(|error| {
                 Failure::failed(
-                    "创建下载目录失败。",
+                    "error.download_dir",
                     format!("{}: {error}", parent.display()),
                 )
             })?;
@@ -231,7 +228,10 @@ impl Fetcher for HttpFetcher {
             .write(true)
             .open(&part)
             .map_err(|error| {
-                Failure::failed("创建下载文件失败。", format!("{}: {error}", part.display()))
+                Failure::failed(
+                    "error.download_create",
+                    format!("{}: {error}", part.display()),
+                )
             })?;
         let mut reader = response.into_reader();
         let mut hasher = Sha256::new();
@@ -243,7 +243,7 @@ impl Fetcher for HttpFetcher {
         loop {
             let read = reader.read(&mut buffer).map_err(|error| {
                 let _ = fs::remove_file(&part);
-                Failure::failed("读取下载内容失败。", format!("{url}: {error}"))
+                Failure::failed("error.download_read", format!("{url}: {error}"))
             })?;
             if read == 0 {
                 break;
@@ -252,13 +252,16 @@ impl Fetcher for HttpFetcher {
             if downloaded > max_bytes {
                 let _ = fs::remove_file(&part);
                 return Err(Failure::failed(
-                    "下载内容超过大小限制。",
+                    "error.download_limit",
                     format!("{url}: limit {max_bytes} bytes"),
                 ));
             }
             file.write_all(&buffer[..read]).map_err(|error| {
                 let _ = fs::remove_file(&part);
-                Failure::failed("写入下载文件失败。", format!("{}: {error}", part.display()))
+                Failure::failed(
+                    "error.download_write",
+                    format!("{}: {error}", part.display()),
+                )
             })?;
             hasher.update(&buffer[..read]);
             if last_report.elapsed() >= Duration::from_millis(400)
@@ -271,25 +274,31 @@ impl Fetcher for HttpFetcher {
         }
         file.sync_all().map_err(|error| {
             let _ = fs::remove_file(&part);
-            Failure::failed("同步下载文件失败。", format!("{}: {error}", part.display()))
+            Failure::failed(
+                "error.download_sync",
+                format!("{}: {error}", part.display()),
+            )
         })?;
         drop(file);
         if let Some(total) = total {
             if downloaded != total {
                 let _ = fs::remove_file(&part);
                 return Err(Failure::failed(
-                    "下载不完整。",
+                    "error.download_incomplete",
                     format!("{url}: got {downloaded} of {total} bytes"),
                 ));
             }
         }
         if downloaded == 0 {
             let _ = fs::remove_file(&part);
-            return Err(Failure::failed("下载内容为空。", format!("{url}")));
+            return Err(Failure::failed("error.download_empty", format!("{url}")));
         }
         fs::rename(&part, dest).map_err(|error| {
             let _ = fs::remove_file(&part);
-            Failure::failed("保存下载文件失败。", format!("{}: {error}", dest.display()))
+            Failure::failed(
+                "error.download_save",
+                format!("{}: {error}", dest.display()),
+            )
         })?;
         progress(downloaded, total);
         Ok(())
@@ -325,21 +334,15 @@ impl Fetcher for DirFetcher {
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<()> {
         if !is_safe_asset_name(asset) {
-            return Err(Failure::failed(
-                "更新资产名无效。",
-                format!("asset {asset:?}"),
-            ));
+            return Err(Failure::failed("error.asset", format!("asset {asset:?}")));
         }
         let source = self.dir.join(asset);
         let metadata = fs::metadata(&source).map_err(|error| {
-            Failure::failed(
-                "读取本地更新资产失败。",
-                format!("{}: {error}", source.display()),
-            )
+            Failure::failed("error.local_read", format!("{}: {error}", source.display()))
         })?;
         if !metadata.is_file() || metadata.len() > max_bytes {
             return Err(Failure::failed(
-                "本地更新资产无效。",
+                "error.local_invalid",
                 format!("{}: {} bytes", source.display(), metadata.len()),
             ));
         }
@@ -365,13 +368,13 @@ pub fn fetch_metadata(
     fetcher.fetch(asset, dest, max, &mut |_, _| {})?;
     let data = fs::read(dest).map_err(|error| {
         Failure::failed(
-            "读取更新元数据失败。",
+            "error.metadata_read",
             format!("{}: {error}", dest.display()),
         )
     })?;
     if data.len() as u64 > max {
         return Err(Failure::failed(
-            "更新元数据过大。",
+            "error.metadata_size",
             format!("{asset}: {} bytes", data.len()),
         ));
     }
@@ -385,17 +388,17 @@ pub fn verify_downloaded(
 ) -> Result<u64> {
     if !is_sha256(expected_sha256) {
         return Err(Failure::failed(
-            "期望的 SHA-256 无效。",
+            "error.sha_expected",
             format!("{expected_sha256:?}"),
         ));
     }
     let metadata = fs::metadata(path).map_err(|error| {
-        Failure::failed("读取下载文件失败。", format!("{}: {error}", path.display()))
+        Failure::failed("error.file_read", format!("{}: {error}", path.display()))
     })?;
     if let Some(expected) = expected_size {
         if metadata.len() != expected {
             return Err(Failure::failed(
-                "下载文件大小与 Release 元数据不一致。",
+                "error.download_size",
                 format!(
                     "{}: {} bytes, expected {expected}",
                     path.display(),
@@ -407,7 +410,7 @@ pub fn verify_downloaded(
     let actual = crate::util::sha256_file(path)?;
     if !actual.eq_ignore_ascii_case(expected_sha256) {
         return Err(Failure::failed(
-            "下载文件校验失败，更新已中止。",
+            "error.download_hash",
             format!(
                 "{}: sha256 {actual}, expected {expected_sha256}",
                 path.display()
@@ -427,10 +430,10 @@ fn part_path(dest: &Path) -> PathBuf {
 
 fn status_failure(code: u16, url: &Url) -> Failure {
     let message = match code {
-        401 | 403 => "GitHub 拒绝了下载请求（可能触发了速率限制）。",
-        404 => "下载地址不存在，Release 可能尚未发布完整。",
-        429 => "GitHub 请求过于频繁，请稍后重试。",
-        _ => "下载失败。",
+        401 | 403 => "error.denied",
+        404 => "error.not_found",
+        429 => "error.rate",
+        _ => "error.download",
     };
     Failure::failed(message, format!("{url}: HTTP {code}"))
 }
@@ -438,43 +441,31 @@ fn status_failure(code: u16, url: &Url) -> Failure {
 fn transport_failure(error: &ureq::Transport, url: &Url) -> Failure {
     let text = error.to_string();
     let message = if text.contains("timed out") || text.contains("timeout") {
-        "连接 GitHub 超时。"
+        "error.timeout"
     } else if text.contains("certificate") || text.contains("tls") {
-        "无法建立安全连接，请检查系统证书或代理设置。"
+        "error.tls"
     } else if text.contains("proxy") {
-        "无法通过代理连接 GitHub，请检查代理设置。"
+        "error.proxy_connect"
     } else {
-        "无法连接 GitHub，请检查网络。"
+        "error.connect"
     };
     Failure::failed(message, format!("{url}: {text}"))
 }
 
 fn validate_url(url: &Url) -> Result<()> {
     if url.scheme() != "https" {
-        return Err(Failure::failed(
-            "下载地址必须使用 HTTPS。",
-            format!("{url}"),
-        ));
+        return Err(Failure::failed("error.https", format!("{url}")));
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(Failure::failed(
-            "下载地址包含无效的认证信息。",
-            format!("{url}"),
-        ));
+        return Err(Failure::failed("error.url_auth", format!("{url}")));
     }
     let host = url.host_str().unwrap_or("");
     if !allowed_host(host) {
-        return Err(Failure::failed(
-            "下载被重定向到了非 GitHub 地址，更新已中止。",
-            format!("{url}"),
-        ));
+        return Err(Failure::failed("error.host", format!("{url}")));
     }
     if let Some(port) = url.port() {
         if port != 443 {
-            return Err(Failure::failed(
-                "下载地址使用了非标准端口。",
-                format!("{url}"),
-            ));
+            return Err(Failure::failed("error.port", format!("{url}")));
         }
     }
     Ok(())
@@ -513,12 +504,8 @@ fn proxy_from_env() -> Result<(Option<ureq::Proxy>, Option<String>, String)> {
         return Ok((None, None, no_proxy));
     };
     let normalized = normalize_proxy(&value);
-    let proxy = ureq::Proxy::new(&normalized).map_err(|error| {
-        Failure::failed(
-            "代理设置无效，更新已中止。",
-            format!("proxy {value:?}: {error}"),
-        )
-    })?;
+    let proxy = ureq::Proxy::new(&normalized)
+        .map_err(|error| Failure::failed("error.proxy", format!("proxy {value:?}: {error}")))?;
     Ok((Some(proxy), Some(redact_proxy(&value)), no_proxy))
 }
 

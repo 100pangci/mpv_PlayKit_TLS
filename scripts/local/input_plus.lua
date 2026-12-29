@@ -14,6 +14,8 @@
 -- invokes PowerShell or any other external interpreter.
 
 local mp = require "mp"
+local ui = dofile(mp.command_native({ "expand-path", "~~/playkit/i18n.lua" }))
+local t = ui.module("local")
 local msg = require "mp.msg"
 local utils = require "mp.utils"
 local mp_options = require "mp.options"
@@ -84,7 +86,7 @@ end
 
 local function open_url(url)
 	if type(url) ~= "string" or not url:match("^https://") then
-		osd("没有可用的文档地址")
+		osd(t("help_missing"))
 		return
 	end
 	local args
@@ -164,8 +166,14 @@ local function split_combo(name)
 	return nil, name
 end
 
+-- ASS drawing coordinates use whole pixels. Round before integer formatting
+-- so standard Lua and LuaJIT draw the same mirrored control points.
+local function pixel(value)
+	return math.floor(value + 0.5)
+end
+
 local function rounded_rect(width, height, radius)
-	local c = 0.5519 * radius
+	local c = pixel(0.5519 * radius)
 	return table.concat({
 		string.format("m %d 0", radius),
 		string.format("l %d 0", width - radius),
@@ -187,7 +195,7 @@ local function describe_binding(key)
 			if #commands >= 3 then break end
 		end
 	end
-	if #commands == 0 then return "未绑定" end
+	if #commands == 0 then return t("unbound") end
 	return table.concat(commands, "\n")
 end
 
@@ -209,10 +217,10 @@ local function inspector_show(name)
 	local font_size = 64
 	local text_width = math.max(#name * font_size * 0.55, font_size)
 	local pad_x, pad_y = 36, 18
-	local width = text_width + pad_x * 2
+	local width = pixel(text_width + pad_x * 2)
 	local height = font_size + pad_y * 2
 	local radius = 16
-	local cx, cy = key_overlay.res_x / 2, key_overlay.res_y / 2
+	local cx, cy = pixel(key_overlay.res_x / 2), pixel(key_overlay.res_y / 2)
 
 	local background = string.format(
 		"{\\rDefault\\an5\\pos(%d,%d)\\p1\\1c&HE8E8E8&\\1a&H18&\\bord0\\shad0}%s",
@@ -224,8 +232,8 @@ local function inspector_show(name)
 		cx, cy, font_size, text
 	)
 	local detail = string.format(
-		"{\\rDefault\\an7\\pos(48,110)\\fs22\\bord1\\shad0\\1c&HFFFFFF&\\3c&H000000&}绑定：%s",
-		description
+		"{\\rDefault\\an7\\pos(48,110)\\fs22\\bord1\\shad0\\1c&HFFFFFF&\\3c&H000000&}%s",
+		t("binding", description)
 	)
 
 	key_overlay.data = inspector.hint .. "\n" .. background .. "\n" .. foreground .. "\n" .. detail
@@ -305,7 +313,7 @@ local function inspector_on_key(info)
 	local name = info.key_name or info.key_text or "?"
 	if name == "ESC" and (info.event == "down" or info.event == "press") then
 		inspector_deactivate()
-		osd("按键检测已关闭")
+		osd(t("inspect_off"))
 		return
 	end
 	if IGNORED_KEYS[name] then
@@ -319,8 +327,10 @@ end
 
 local function inspector_activate()
 	local toggle = toggle_keys()
-	inspector.hint = "{\\rDefault\\an1\\fs40\\bord2\\shad0\\1c&HFFFFFF&\\3c&H000000&}按键检测模式"
-		.. "（" .. table.concat(#toggle > 0 and toggle or { "ESC" }, " / ") .. " / ESC 退出）"
+	local exits = table.concat(toggle, " / ")
+	if exits ~= "" then exits = exits .. " / " end
+	inspector.hint = "{\\rDefault\\an1\\fs40\\bord2\\shad0\\1c&HFFFFFF&\\3c&H000000&}"
+		.. t("inspect_hint", escape_ass(exits .. "ESC"))
 
 	local handler_options = { complex = true, repeatable = true }
 
@@ -337,13 +347,13 @@ local function inspector_activate()
 		add("input-inspector-unmapped", "unmapped", inspector_on_key)
 		add("input-inspector-esc", "ESC", function()
 			inspector_deactivate()
-			osd("按键检测已关闭")
+			osd(t("inspect_off"))
 		end)
 		for index, key in ipairs(toggle) do
 			add("input-inspector-toggle-" .. index, key, function()
 				if inspector.active then
 					inspector_deactivate()
-					osd("按键检测已关闭")
+					osd(t("inspect_off"))
 				end
 			end)
 		end
@@ -357,10 +367,10 @@ end
 local function inspector_toggle()
 	if inspector.active then
 		inspector_deactivate()
-		osd("按键检测已关闭")
+		osd(t("inspect_off"))
 	else
 		inspector_activate()
-		osd("按键检测已开启：按任意键查看名称与绑定，ESC 退出")
+		osd(t("inspect_on"))
 	end
 end
 
@@ -379,12 +389,12 @@ local HELP_URLS = {
 local function lazy_helper(index)
 	local number = tonumber(index)
 	if number == 4 then
-		osd("本发行版不包含 VapourSynth 滤镜；内置滤镜可在视频菜单中切换")
+		osd(t("help_filters"))
 		return
 	end
 	local url = number and HELP_URLS[number]
 	if not url then
-		osd("未知的帮助条目")
+		osd(t("help_unknown"))
 		return
 	end
 	open_url(url)
@@ -427,38 +437,37 @@ local function info_text()
 	local audio_bitrate = (mp.get_property_number("audio-bitrate", 0) or 0) / 1000
 	local size = mp.get_property_number("file-size", 0) or 0
 	local path = mp.get_property("path", "") or ""
-	local config_dir = mp.get_property_bool("config") and (expand("~~/") or "-") or "no"
+	local config_dir = mp.get_property_bool("config") and (expand("~~/") or "-") or t("info_disabled")
 	local dimensions = mp.get_property_native("osd-dimensions") or {}
 	local output_width = (dimensions.w or 0) - (dimensions.ml or 0) - (dimensions.mr or 0)
 	local output_height = (dimensions.h or 0) - (dimensions.mt or 0) - (dimensions.mb or 0)
 
 	local lines = {
-		"{\\fs26\\b1}mpv PlayKit 信息面板",
-		"文件： " .. info_value(mp.get_property("media-title") or mp.get_property("filename")),
-		"路径： " .. info_value(path),
-		"设置目录： " .. info_value(config_dir),
-		"输出尺寸： " .. output_width .. "x" .. output_height,
-		"时长： " .. format_time(position) .. " / " .. format_time(duration),
-		"容器： " .. info_value(mp.get_property("file-format")),
-		"大小： " .. string.format("%.1f MiB", size / 1024 / 1024),
+		"{\\fs26\\b1}" .. t("info_title") .. "{\\fs18\\b0}",
+		t("info_file", info_value(mp.get_property("media-title") or mp.get_property("filename"))),
+		t("info_path", info_value(path)),
+		t("info_config", info_value(config_dir)),
+		t("info_dimensions", output_width, output_height),
+		t("info_time", format_time(position), format_time(duration)),
+		t("info_container", info_value(mp.get_property("file-format"))),
+		t("info_size", size / 1024 / 1024),
 		"",
-		"视频： " .. info_value(mp.get_property("video-codec")) .. "   " .. width .. "x" .. height,
-		"帧率： " .. string.format("%.3f", fps) .. " / " .. string.format("%.3f", fps_target)
-			.. "  像素： " .. info_value(video.pixelformat or video["hw-pixelformat"]),
-		"输出： " .. info_value(mp.get_property("current-vo")) .. "  硬解： " .. info_value(mp.get_property("hwdec-current")),
-		"码率： " .. string.format("%.0f kbps", video_bitrate) .. "  丢帧： " .. (mp.get_property_number("frame-drop-count", 0) or 0),
-		"同步： " .. info_value(mp.get_property("video-sync")),
+		t("info_video", info_value(mp.get_property("video-codec")), width, height),
+		t("info_fps", fps, fps_target, info_value(video.pixelformat or video["hw-pixelformat"])),
+		t("info_output", info_value(mp.get_property("current-vo")), info_value(mp.get_property("hwdec-current"))),
+		t("info_bitrate", video_bitrate, mp.get_property_number("frame-drop-count", 0) or 0),
+		t("info_sync", info_value(mp.get_property("video-sync"))),
 		"",
-		"音频： " .. info_value(mp.get_property("audio-codec")) .. "  " .. info_value(audio.channels) .. " 声道",
-		"采样： " .. info_value(audio.samplerate) .. " Hz  码率： " .. string.format("%.0f kbps", audio_bitrate),
+		t("info_audio", info_value(mp.get_property("audio-codec")), info_value(audio.channels)),
+		t("info_sample_rate", info_value(audio.samplerate), audio_bitrate),
 		"",
-		"轨道： 视频 " .. counts.video .. " / 音频 " .. counts.audio .. " / 字幕 " .. counts.sub,
-		"章节： " .. (mp.get_property_number("chapters", 0) or 0),
-		"循环： " .. info_value(mp.get_property("loop-file")) .. " / " .. info_value(mp.get_property("loop-playlist")),
+		t("info_tracks", counts.video, counts.audio, counts.sub),
+		t("info_chapters", mp.get_property_number("chapters", 0) or 0),
+		t("info_loop", info_value(mp.get_property("loop-file")), info_value(mp.get_property("loop-playlist"))),
 		"",
-		"视频滤镜： " .. info_value(mp.get_property("vf")),
-		"着色器： " .. info_value(mp.get_property("glsl-shaders")),
-		"音频滤镜： " .. info_value(mp.get_property("af")),
+		t("info_vf", info_value(mp.get_property("vf"))),
+		t("info_shaders", info_value(mp.get_property("glsl-shaders"))),
+		t("info_af", info_value(mp.get_property("af"))),
 	}
 
 	return "{\\an7\\pos(28,24)\\fs18\\bord1\\shad0\\1c&HFFFFFF&\\3c&H000000&}"
@@ -483,7 +492,7 @@ end
 local function info_toggle()
 	if info_visible then
 		info_hide()
-		osd("信息面板已关闭")
+		osd(t("info_off"))
 		return
 	end
 	info_visible = true
@@ -492,7 +501,7 @@ local function info_toggle()
 		math.max(1, tonumber(options.info_refresh) or 2),
 		info_refresh
 	)
-	osd("信息面板已开启")
+	osd(t("info_on"))
 end
 
 --
@@ -508,7 +517,7 @@ local function prompt_text(prompt, default, callback)
 		})
 		return true
 	end
-	osd("此功能需要 mpv 0.39 或更新的输入 API")
+	osd(t("input_api"))
 	return false
 end
 
@@ -527,18 +536,18 @@ local function import_files()
 	if uosc_available() then
 		mp.commandv("script-binding", "uosc/open-file")
 	else
-		prompt_text("输入文件路径", "", function(path) load_file(path, "replace") end)
+		prompt_text(t("input_file"), "", function(path) load_file(path, "replace") end)
 	end
 end
 
 local function import_url()
-	prompt_text("输入 URL", "https://", function(url)
+	prompt_text(t("input_url"), "https://", function(url)
 		load_file(url, "replace")
 	end)
 end
 
 local function import_iso(kind)
-	prompt_text(kind == 1 and "输入 DVD ISO 路径" or "输入蓝光 ISO 路径", "", function(path)
+	prompt_text(kind == 1 and t("input_dvd") or t("input_bd"), "", function(path)
 		if kind == 1 then
 			mp.commandv("set", "dvd-device", path)
 			mp.commandv("loadfile", "dvd://", "replace")
@@ -550,7 +559,7 @@ local function import_iso(kind)
 end
 
 local function import_external(kind)
-	prompt_text(kind == "audio" and "输入外部音轨路径" or "输入外部字幕路径", "", function(path)
+	prompt_text(kind == "audio" and t("input_audio") or t("input_sub"), "", function(path)
 		if kind == "audio" then
 			mp.commandv("audio-add", path, "auto")
 		else
@@ -577,7 +586,7 @@ end
 local function cycle_audio_device(all, delta)
 	local devices = audio_devices(all)
 	if #devices == 0 then
-		osd("没有可用的音频输出设备")
+		osd(t("no_device"))
 		return
 	end
 	local current = mp.get_property("audio-device", "")
@@ -591,7 +600,7 @@ local function cycle_audio_device(all, delta)
 	index = (index - 1 + delta) % #devices + 1
 	local device = devices[index]
 	mp.set_property("audio-device", device.name)
-	osd("音频输出：" .. tostring(device.description or device.name))
+	osd(t("device", tostring(device.description or device.name)))
 end
 
 --
@@ -629,10 +638,10 @@ local function chapter_skip_toggle()
 	chapter_skip_enabled = not chapter_skip_enabled
 	if chapter_skip_enabled then
 		mp.observe_property("chapter-metadata/TITLE", "string", chapter_skip_check)
-		osd("已启用跳过片头片尾")
+		osd(t("skip_on"))
 	else
 		mp.unobserve_property(chapter_skip_check)
-		osd("已禁用跳过片头片尾")
+		osd(t("skip_off"))
 	end
 end
 
@@ -646,7 +655,7 @@ local function chapter_step(step, natural, use_uosc)
 	local chapters = mp.get_property_native("chapter-list", {}) or {}
 	local count = #chapters
 	if count == 0 then
-		osd("没有章节")
+		osd(t("no_chapters"))
 		return
 	end
 	local current = mp.get_property_number("chapter", 0) or 0
@@ -748,12 +757,15 @@ end
 -- P2: track cycling and dB volume
 --
 
+local no_track = { aid = "no_audio", sid = "no_sub", vid = "no_video" }
+local invalid_track = { aid = "invalid_audio", sid = "invalid_sub", vid = "invalid_video" }
+
 local function track_step(prop, delta)
 	mp.commandv("add", prop, delta)
 	if mp.get_property_number(prop, 0) == 0 then
 		mp.commandv("add", prop, delta)
 		if mp.get_property_number(prop, 0) == 0 then
-			osd("没有可用的" .. prop .. "轨道")
+			osd(t(no_track[prop]))
 		end
 	end
 end
@@ -761,7 +773,7 @@ end
 local function track_refresh(prop)
 	local current = mp.get_property_number(prop, 0)
 	if current == 0 then
-		osd("当前 " .. prop .. " 无效")
+		osd(t(invalid_track[prop]))
 		return
 	end
 	mp.set_property_number(prop, 0)
@@ -789,7 +801,7 @@ end
 local function volume_add_db(delta)
 	local volume = mp.get_property_number("volume", 100) or 100
 	if volume <= 1 then
-		osd("音量过低，无法以 dB 调整")
+		osd(t("low_volume"))
 		return
 	end
 	local gain = math.floor(volume_to_db(volume) + 0.5) + delta
@@ -797,7 +809,7 @@ local function volume_add_db(delta)
 	if db_to_volume(gain) > maximum then gain = volume_to_db(maximum) end
 	if db_to_volume(gain) < 10 then gain = volume_to_db(10) end
 	mp.set_property_number("volume", db_to_volume(gain))
-	osd(string.format("音量增益： %+.2f dB", gain))
+	osd(t("gain", gain))
 end
 
 --
@@ -816,11 +828,11 @@ local function quit_wait()
 			quit_timer:kill()
 			quit_timer = nil
 		end
-		osd("已取消退出")
+		osd(t("quit_cancel"))
 		return
 	end
 	quit_pending = true
-	osd("即将退出，再次执行以取消", 3)
+	osd(t("quit_pending"), 3)
 	quit_timer = mp.add_timeout(3, function()
 		quit_timer = nil
 		if quit_pending then
@@ -841,7 +853,7 @@ local function quit_real()
 		return
 	end
 	quit_double = true
-	osd("再次执行以确认退出", 1.5)
+	osd(t("quit_confirm"), 1.5)
 	quit_double_timer = mp.add_timeout(1.5, function()
 		quit_double = false
 		quit_double_timer = nil
@@ -865,7 +877,7 @@ end
 local function playlist_order(mode, replay)
 	if playlist_busy then return end
 	if (mp.get_property_number("playlist-count", 0) or 0) <= 2 then
-		osd("播放列表条目不足")
+		osd(t("playlist_short"))
 		return
 	end
 	playlist_busy = true
@@ -891,7 +903,7 @@ end
 local function playlist_random()
 	local count = mp.get_property_number("playlist-count", 0) or 0
 	if count <= 2 then
-		osd("播放列表条目数量未超过 2")
+		osd(t("playlist_three"))
 		return
 	end
 	local current = mp.get_property_number("playlist-pos-1", 0) or 0
@@ -908,13 +920,13 @@ end
 local function playlist_tmp_save()
 	local count = mp.get_property_number("playlist-count", 0) or 0
 	if count == 0 then
-		osd("播放列表中没有文件")
+		osd(t("playlist_empty"))
 		return
 	end
 	local path = playlist_temp_path()
 	local file, error_message = io.open(path, "w")
 	if not file then
-		osd("播放列表保存失败：" .. tostring(error_message))
+		osd(t("playlist_error", tostring(error_message)))
 		return
 	end
 	file:write("#EXTM3U\n")
@@ -923,20 +935,20 @@ local function playlist_tmp_save()
 		if filename and filename ~= "" then file:write(filename, "\n") end
 	end
 	file:close()
-	osd("已保存临时播放列表")
+	osd(t("playlist_saved"))
 end
 
 local function playlist_tmp_load()
 	local path = playlist_temp_path()
 	local info = utils.file_info(path)
 	if not info or not info.is_file then
-		osd("临时播放列表不存在")
+		osd(t("playlist_missing"))
 		return
 	end
 	mp.commandv("loadlist", path, "replace")
 	mp.add_timeout(0.2, function()
 		if (mp.get_property_number("playlist-count", 0) or 0) == 0 then
-			osd("临时播放列表加载失败")
+			osd(t("playlist_load_error"))
 		else
 			show_playlist()
 		end
@@ -954,11 +966,11 @@ local function speed_recover()
 	if math.abs(speed - 1) > 0.0001 then
 		previous_speed = speed
 		mp.set_property_number("speed", 1)
-		osd("已恢复常速")
+		osd(t("speed_normal"))
 	else
 		local restore = previous_speed or 1
 		mp.set_property_number("speed", restore)
-		osd(string.format("已恢复播放速度 %.2f", restore))
+		osd(t("speed_restored", restore))
 	end
 end
 
@@ -1003,11 +1015,11 @@ local function speed_sync_toggle()
 	if speed_adaptive_enabled then
 		speed_adaptive()
 		mp.register_event("playback-restart", speed_adaptive)
-		osd("已启用速度自适应")
+		osd(t("adaptive_on"))
 	else
 		mp.unregister_event(speed_adaptive)
 		mp.set_property_number("speed", 1)
-		osd("已禁用速度自适应")
+		osd(t("adaptive_off"))
 	end
 end
 
@@ -1068,9 +1080,9 @@ local function mark_a()
 	marked_a = mp.get_property_number("aid", 0)
 	if marked_a == 0 then
 		marked_a = nil
-		osd("当前音轨无效")
+		osd(t("invalid_audio"))
 	else
-		osd("已标记当前音轨为 A：" .. marked_a)
+		osd(t("mark_a", marked_a))
 	end
 	if not mark_registered then
 		mp.register_event("end-file", mark_reset)
@@ -1082,9 +1094,9 @@ local function mark_b()
 	marked_b = mp.get_property_number("aid", 0)
 	if marked_b == 0 then
 		marked_b = nil
-		osd("当前音轨无效")
+		osd(t("invalid_audio"))
 	else
-		osd("已标记当前音轨为 B：" .. marked_b)
+		osd(t("mark_b", marked_b))
 	end
 	if not mark_registered then
 		mp.register_event("end-file", mark_reset)
@@ -1094,21 +1106,21 @@ end
 
 local function mark_merge()
 	if marked_a == nil or marked_b == nil or marked_a == marked_b then
-		osd("无效的 AB 音轨")
+		osd(t("mix_invalid"))
 		marked_a, marked_b = nil, nil
 		return
 	end
 	mp.commandv("set", "lavfi-complex",
 		"[aid" .. marked_a .. "] [aid" .. marked_b .. "] amix [ao]")
 	merged = true
-	osd("已合并 A/B 音轨")
+	osd(t("mix_on"))
 end
 
 local function mark_finish()
 	if merged then
 		mark_reset()
 		mp.commandv("set", "aid", "auto")
-		osd("已取消音轨并轨")
+		osd(t("mix_off"))
 		return
 	end
 	if marked_a == nil then
@@ -1152,7 +1164,7 @@ mp.register_script_message("lazy-helper", lazy_helper)
 mp.register_script_message("stop-inspector", function()
 	if inspector.active then
 		inspector_deactivate()
-		osd("按键检测已关闭")
+		osd(t("inspect_off"))
 	end
 end)
 
@@ -1226,7 +1238,7 @@ mp.add_key_binding(nil, "mark_aid_B", mark_b)
 mp.add_key_binding(nil, "mark_aid_merge", mark_merge)
 mp.add_key_binding(nil, "mark_aid_reset", function()
 	mark_reset()
-	osd("已取消音轨标记与并轨")
+	osd(t("mix_reset"))
 end)
 mp.add_key_binding(nil, "mark_aid_fin", mark_finish)
 

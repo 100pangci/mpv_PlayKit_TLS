@@ -22,6 +22,7 @@ local real_msg = real_mp.msg
 local ROOT = os.getenv("PLAYKIT_TEST_ROOT") or "."
 local MODULE_DIR = os.getenv("PLAYKIT_TOUCH_MODULE_DIR") or (ROOT .. "/scripts/windows/touch")
 local Harness = dofile(ROOT .. "/tests/lua/touch_harness.lua")
+playkit_ui = dofile(ROOT .. "/tests/lua/ui_fixture.lua")
 
 local failures = 0
 local checks = 0
@@ -962,19 +963,19 @@ run_test("F10: three/four finger capture fires only once, after release", functi
 	w:touch(55, fingers(2))
 	w:touch(90, {})
 	w:touch(92, {})
-	eq(commands(w, "osd-msg screenshot video"), 1, "clean frame only")
+	eq(commands(w, "no-osd screenshot video"), 1, "clean frame only")
 	w:touch(200, fingers(1))
 	w:touch(230, fingers(2))
 	w:touch(270, fingers(3))
 	w:touch(310, fingers(4))
 	w:touch(330, fingers(3))
-	eq(commands(w, "osd-msg screenshot video"), 1, "no premature capture")
-	eq(commands(w, "osd-msg screenshot subtitles"), 0, "wait for all lifts")
+	eq(commands(w, "no-osd screenshot video"), 1, "no premature capture")
+	eq(commands(w, "no-osd screenshot subtitles"), 0, "wait for all lifts")
 	w:touch(355, fingers(1))
 	w:touch(390, {})
 	w:advance(1200)
-	eq(commands(w, "osd-msg screenshot subtitles"), 1, "one subtitled frame")
-	eq(commands(w, "osd-msg screenshot video"), 1, "four fingers do not also capture video")
+	eq(commands(w, "no-osd screenshot subtitles"), 1, "one subtitled frame")
+	eq(commands(w, "no-osd screenshot video"), 1, "four fingers do not also capture video")
 	eq(#w.cycles + #w.seek_commands + count_prop(w, "speed") + count_prop(w, "pause"), 0,
 		"captures preserve playback")
 	shutdown(w)
@@ -990,13 +991,13 @@ run_test("F10b: staggered landings and minor contact drift still capture once", 
 	w:touch(220, fingers(3))
 	w:touch(260, fingers(3, 17))
 	w:touch(290, {})
-	eq(commands(w, "osd-msg screenshot video"), 1, "three fingers with drift")
+	eq(commands(w, "no-osd screenshot video"), 1, "three fingers with drift")
 	eq(count_prop(w, "video-zoom"), 0, "contact drift did not start a pinch")
 	w:touch(400, fingers(3))
 	w:touch(610, fingers(4))
 	w:touch(670, {})
-	eq(commands(w, "osd-msg screenshot subtitles"), 1, "fourth finger joins within shot window")
-	eq(commands(w, "osd-msg screenshot video"), 1, "no extra clean capture")
+	eq(commands(w, "no-osd screenshot subtitles"), 1, "fourth finger joins within shot window")
+	eq(commands(w, "no-osd screenshot video"), 1, "no extra clean capture")
 	shutdown(w)
 end)
 
@@ -1092,7 +1093,7 @@ run_test("F13: no frame stepping during pinch, nonseekable media, lock or menu",
 	w:touch(420, fingers(4))
 	w:touch(460, {})
 	if w.fake_menu then w.Menu.close(w.fake_menu) end
-	eq(commands(w, "no-osd frame-step") + commands(w, "osd-msg screenshot subtitles"), 0, "no stray action")
+	eq(commands(w, "no-osd frame-step") + commands(w, "no-osd screenshot subtitles"), 0, "no stray action")
 	eq(commands(w, "osd-msg show-progress"), 0, "no time display when stepping is rejected")
 	shutdown(w)
 
@@ -1104,7 +1105,7 @@ run_test("F13: no frame stepping during pinch, nonseekable media, lock or menu",
 	locked:touch(720, fingers(2))
 	locked:touch(780, fingers(2, -60))
 	locked:touch(830, {})
-	eq(commands(locked, "osd-msg screenshot video") + commands(locked, "no-osd frame-back-step"), 0,
+	eq(commands(locked, "no-osd screenshot video") + commands(locked, "no-osd frame-back-step"), 0,
 		"lock blocks screenshot and frame stepping")
 	shutdown(locked)
 end)
@@ -2321,15 +2322,17 @@ run_test("L3 camera: visible button captures once on tap or hold without touchin
 	show_controls(w, 10)
 	contains_text((latest_overlay(w) or {}).data, "photo_camera", "camera above lock")
 	tap(w, 500, 60, 268)
-	eq(commands(w, "osd-msg screenshot video"), 1, "tap takes one clean shot")
+	eq(commands(w, "no-osd screenshot video"), 1, "tap takes one clean shot")
+	contains_text((latest_overlay(w) or {}).data, "已截取原始画面", "camera tap confirmation")
 	w:touch(800, { { id = 1, x = 60, y = 268 } })
 	w:advance(1240)
-	eq(commands(w, "osd-msg screenshot subtitles"), 0, "wait for hold threshold")
+	eq(commands(w, "no-osd screenshot subtitles"), 0, "wait for hold threshold")
 	w:advance(1300)
-	eq(commands(w, "osd-msg screenshot subtitles"), 1, "hold captures with subtitles")
+	eq(commands(w, "no-osd screenshot subtitles"), 1, "hold captures with subtitles")
+	contains_text((latest_overlay(w) or {}).data, "已截取带字幕画面", "camera hold confirmation")
 	w:touch(1800, {})
-	eq(commands(w, "osd-msg screenshot video"), 1, "hold release does not also tap")
-	eq(commands(w, "osd-msg screenshot subtitles"), 1, "hold never repeats")
+	eq(commands(w, "no-osd screenshot video"), 1, "hold release does not also tap")
+	eq(commands(w, "no-osd screenshot subtitles"), 1, "hold never repeats")
 	eq(#w.cycles + #w.seek_commands + count_prop(w, "speed") + count_prop(w, "pause"), 0,
 		"camera does not seek, pause or change speed")
 	shutdown(w)
@@ -2358,7 +2361,7 @@ run_test("L3 camera: slide-off, additional fingers, hidden controls, lock and fo
 	tap(locked, 500, 60, 360)
 	ok(not (latest_overlay(locked).data):find("photo_camera"), "hide camera when locked")
 	tap(locked, 700, 60, 268)
-	eq(commands(locked, "osd-msg screenshot video"), 0, "locked camera zone does nothing")
+	eq(commands(locked, "no-osd screenshot video"), 0, "locked camera zone does nothing")
 	shutdown(locked)
 end)
 
@@ -2444,6 +2447,94 @@ run_test("L5: ESC cancels an active gesture without changing mode; ordinary keys
 	-- No keyboard bindings are installed outside active rounds.
 	eq(active_forced(w, ""), active_forced(w, "playkit-touch-mouse"), "only mouse watchers exist in touch mode")
 	shutdown(w)
+end)
+
+local function check_bounds(overlay, hud, width, height)
+	-- Let the packaged mpv/libass measure the rendered text, not the
+	-- background rectangle. Standalone Lua can only test the geometry.
+	if not overlay then return end
+	overlay.res_x, overlay.res_y = width, height
+	for _, kind in ipairs({
+		"volume", "brightness", "zoom", "zoom_reset", "speed", "seek_total",
+		"seek_unavailable", "shot_video", "shot_subtitles", "shot_failed",
+		"resumed", "paused", "lock_hint", "frame_step", "preview",
+	}) do
+		local parts = {}
+		local preview = kind == "frame_step" or kind == "preview"
+		local bar = preview or kind == "volume" or kind == "brightness"
+		hud:set_lock(kind == "lock_hint", true, true)
+		if preview then
+			hud:draw_preview(parts, width, height, {
+				kind=kind, target=3671.328, duration=7873.25, delta=-948.31, dx=61,
+			})
+		else
+			hud.feedback = {kind=kind, value=(kind == "zoom" or kind == "speed") and 2 or 125}
+			hud:draw_feedback(parts, width, height)
+		end
+		overlay.data = parts[2]
+		local bounds = overlay:update()
+		local x, y, w, h = hud:panel_geometry(width, height, not bar)
+		-- libass includes a few pixels of transparent padding in its bounds.
+		ok(bounds and bounds.x0 >= x-3 and bounds.x1 <= x+w+3 and bounds.y0 >= y-3
+			and bounds.y1 <= y+h+3-(bar and 20 or 0),
+			string.format("HUD bounds %s %s %dx%d", playkit_ui.language, kind, width, height))
+	end
+end
+
+run_test("M: four-language HUD on handheld, portrait and 4K displays", function()
+	local bounds_overlay
+	if real_mp.create_osd_overlay and os.getenv("PLAYKIT_TEST_CONFIG") then
+		bounds_overlay = real_mp.create_osd_overlay("ass-events")
+		bounds_overlay.compute_bounds = true
+	end
+	for _, case in ipairs({
+		{"zh-Hans", "下一帧", "长按解锁", "已截取原始画面"},
+		{"zh-Hant", "下一影格", "長按解鎖", "已擷取原始畫面"},
+		{"en", "Next frame", "Hold to unlock", "Frame captured"},
+		{"ja", "コマ送り", "長押しで解除", "映像を保存しました"},
+	}) do
+		playkit_ui.language = case[1]
+		local w = boot_ready()
+		local Hud = require "lib.playkit_touch.hud"
+		local hud = Hud.new(require "mp", {}, {
+			get_display = function() return w.display end,
+			get_thumbnail = function() return {width=160, height=90} end,
+		})
+		for _, dims in ipairs({ {320,180}, {360,300}, {720,1280}, {1280,800}, {1920,1080}, {3840,2160} }) do
+			local width, height = dims[1], dims[2]
+			w.display.width, w.display.height = width, height
+			local function layout(small)
+				local x, y, pw, ph = hud:panel_geometry(width, height, small)
+				ok(x >= 0 and y >= 0 and x+pw <= width and y+ph <= height, "panel within display")
+				local first = hud:camera_rect() or hud:lock_rect()
+				ok(x > first.bx or y+ph < first.ay, "panel clear of camera and lock")
+				local tx, ty, tw, th = hud:thumb_position({x=20, y=height})
+				if tx then
+					ok(ty >= y+ph, "thumbnail below panel")
+					ok(tx > first.bx or ty+th <= first.ay or ty >= hud:lock_rect().by,
+						"thumbnail clear of lock and camera")
+				end
+			end
+			hud:set_lock(false, true, true)
+			hud:show_frame_step(true)
+			contains_text(hud.overlay.data, case[2], "localized frame step")
+			contains_text(hud.overlay.data, "00:10:00.000", "frame timestamp preserved")
+			layout(false)
+			hud:show_feedback("volume", {value=125, max=130})
+			contains_text(hud.overlay.data, "125%", "escaped percent")
+			hud:show_feedback("shot_video")
+			contains_text(hud.overlay.data, case[4], "localized camera feedback")
+			layout(true)
+			hud:set_lock(true, false, false)
+			hud:show_lock_hint()
+			contains_text(hud.overlay.data, case[3], "localized lock hint")
+			layout(true)
+			check_bounds(bounds_overlay, hud, width, height)
+		end
+		hud:destroy()
+		shutdown(w)
+	end
+	if bounds_overlay then bounds_overlay:remove() end
 end)
 
 if failures == 0 then

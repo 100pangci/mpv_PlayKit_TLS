@@ -42,6 +42,8 @@ if type(opts.repository) ~= "string" or not opts.repository:match("^[%w_.%-]+/[%
 	return
 end
 
+local ui = dofile(mp.command_native({"expand-path", "~~/playkit/i18n.lua"}))
+local t = ui.module("update")
 local state_path = mp.command_native({ "expand-path", "~~/update-check-state.json" })
 -- playkit-version.json lives at the installation root, one level above
 -- portable_config.  Keep the old location as a fallback for installations
@@ -189,16 +191,8 @@ local function valid_release_url(url)
 end
 
 local function show_notice()
-	local actions = truthy_disabled(opts.install_enabled)
-		and "打开 Release 页面或关闭检查"
-		or "下载安装、打开 Release 页面或关闭检查"
-	local text = string.format(
-		"发现新的 mpv PlayKit 版本 %s（当前 %s）\n右键菜单 → 更新，可%s",
-		state.latest_version,
-		local_version,
-		actions
-	)
-	mp.osd_message(text, 10)
+	local key = truthy_disabled(opts.install_enabled) and "notice_manual" or "notice"
+	mp.osd_message(t(key, state.latest_version, local_version), 10)
 	mp.msg.info("update-check: newer release available: " .. state.latest_version)
 end
 
@@ -207,7 +201,7 @@ local function prompt_if_newer(manual)
 	if not valid_release_url(state.latest_url) then return end
 	if not is_newer(state.latest_version, local_version) then
 		if manual then
-			mp.osd_message("已是最新版本：" .. local_version, 4)
+			mp.osd_message(t("latest", local_version), 4)
 			mp.msg.info("update-check: already the latest release: " .. local_version)
 		end
 		return
@@ -221,7 +215,7 @@ end
 
 local function open_url(url)
 	if not valid_release_url(url) then
-		mp.osd_message("没有可用的 Release 页面地址", 3)
+		mp.osd_message(t("no_url"), 3)
 		return
 	end
 	local args
@@ -266,14 +260,14 @@ local report_check = false
 
 local function run_check(force)
 	if state.disabled then
-		if force then mp.osd_message("更新检查已关闭；请先恢复更新检查", 5) end
+		if force then mp.osd_message(t("disabled"), 5) end
 		return
 	end
 	if not local_version or not parse_version(local_version) then
-		if force then mp.osd_message("无法识别当前 PlayKit 发行版本", 5) end
+		if force then mp.osd_message(t("version"), 5) end
 		return
 	end
-	if force then mp.osd_message("正在检查更新…", 3) end
+	if force then mp.osd_message(t("check"), 3) end
 	if checking then
 		report_check = report_check or force
 		return
@@ -304,7 +298,7 @@ local function run_check(force)
 			state.last_check = now
 			write_state()
 			mp.msg.warn("update-check: no working HTTP client (curl or wget) or request failed")
-			if report_check then mp.osd_message("检查更新失败：无法从 GitHub 获取版本信息", 5) end
+			if report_check then mp.osd_message(t("check_failed"), 5) end
 			return
 		end
 
@@ -396,6 +390,50 @@ local function acknowledge_exit(request_id)
 	return written ~= nil and closed ~= nil
 end
 
+-- The wire state and request ID alone control the operation. Legacy helpers
+-- sent human-readable strings only. Decode those here for display only.
+local helper = ui.module("helper")
+local rows = ui.rows("helper")
+local legacy = {}
+local unpack_args = table.unpack or unpack
+for key, row in pairs(rows) do
+	if type(row) == "table" and type(row[2]) == "string" and not row[2]:find("%%") then
+		legacy[row[2]] = key
+	end
+end
+local legacy_formats = {
+	{"^已更新到 (.-)。$", "status.installed"},
+	{"^准备从 (.-) 更新到 (.-)。$", "status.upgrade"},
+	{"^正在下载 (.-)（(.-)）。$", "status.asset"},
+	{"^正在下载更新 (%d+)%%（(.-) / (.-)）$", "status.progress"},
+	{"^正在下载更新（(.-)）$", "status.bytes"},
+	{"^已捕获 (%d+) 个配置文件的用户修改。$", "status.captured"},
+}
+
+local function status_text(status)
+	local raw = type(status.message) == "string" and status.message or t("updating")
+	local key = status.message_id
+	local args = status.message_args or {}
+	if not key then
+		key = legacy[raw]
+		if not key then
+			for _, entry in ipairs(legacy_formats) do
+				args = {raw:match(entry[1])}
+				if args[1] then key = entry[2]; break end
+			end
+		end
+	end
+	-- Unknown future IDs retain the helper's original diagnostic.
+	local row = rows[key]
+	if type(row) ~= "table" or type(args) ~= "table" or #args > 3 then return raw end
+	for _, arg in ipairs(args) do
+		if type(arg) ~= "string" then return raw end
+	end
+	local _, count = tostring(row[1]):gsub("%%s", "")
+	if count ~= #args then return raw end
+	return helper(key, unpack_args(args)), key == "status.progress"
+end
+
 local function poll_update_status()
 	local status = read_json_file(status_path, 128 * 1024)
 	-- Older helpers omit request_id: show their status, but never let it
@@ -412,7 +450,7 @@ local function poll_update_status()
 	end
 	if status_deadline and mp.get_time() >= status_deadline then
 		stop_status_polling()
-		mp.osd_message("更新器长时间未报告进度，播放器未退出；请重试或查看更新日志", 12)
+		mp.osd_message(t("timeout"), 12)
 		return
 	end
 	if not status or type(status.state) ~= "string" then return end
@@ -423,7 +461,7 @@ local function poll_update_status()
 		if acknowledged then
 			mp.commandv("quit")
 		else
-			mp.osd_message("无法确认本次退出，播放器未退出；请检查安装目录权限后重试", 12)
+			mp.osd_message(t("ack"), 12)
 		end
 		return
 	end
@@ -431,7 +469,7 @@ local function poll_update_status()
 	local key = status.state .. "|" .. tostring(status.message) .. "|" .. tostring(status.progress)
 	if key == last_status_key then return end
 	last_status_key = key
-	local message = tostring(status.message or "正在更新…")
+	local message, includes_progress = status_text(status)
 	if status.state == "installed" or status.state == "rolled-back"
 		or status.state == "repaired" or status.state == "captured"
 		or status.state == "up-to-date" or status.state == "relaunched" then
@@ -446,21 +484,20 @@ local function poll_update_status()
 			.. " (" .. tostring(status.detail or "") .. ")"
 		)
 		mp.osd_message(
-			"更新未完成：" .. message
-			.. "\n详情见 portable_config/.playkit/updater.log",
+			t("failed", message),
 			12
 		)
 		return
 	end
-	if status.progress then
-		message = string.format("%s（%d%%）", message, tonumber(status.progress) or 0)
+	if status.progress and not includes_progress then
+		message = t("progress", message, tonumber(status.progress) or 0)
 	end
 	mp.osd_message(message, 5)
 end
 
 local function start_status_polling(request_id, interval)
 	if status_timer then
-		mp.osd_message("更新器正在运行，请等待本次操作结束", 5)
+		mp.osd_message(t("busy"), 5)
 		return false
 	end
 	-- Leave other tagged requests alone, but discard stale legacy results.
@@ -491,30 +528,36 @@ local function run_helper(args, on_success, detached)
 			return
 		end
 		if status_timer ~= timer then return end
+		-- A capture/repair child may have already reported a precise error
+		-- and exited before the first timer tick.
+		if not detached and result and result.status and result.status > 0 then
+			poll_update_status()
+			if status_timer ~= timer then return end
+		end
 		stop_status_polling()
 		local detail = ""
 		if result and type(result.stderr) == "string" and #result.stderr > 0 then
 			detail = "\n" .. result.stderr:sub(1, 300)
 		end
 		mp.msg.warn("update-check: updater failed to start: " .. tostring(detail))
-		mp.osd_message("无法启动更新器，请查看 portable_config/.playkit/updater.log" .. detail, 10)
+		mp.osd_message(t("launch_failed", detail), 10)
 	end)
 end
 
 local function updater_available()
 	if state.disabled then
-		mp.osd_message("更新检查已关闭；请先在菜单中恢复更新检查", 5)
+		mp.osd_message(t("disabled"), 5)
 		return false
 	end
 	if not file_exists(helper_path) then
 		mp.osd_message(
-			"找不到更新器：updater/" .. helper_name .. "\n请从 Release 页面手动下载完整安装包",
+			t("missing", helper_name),
 			10
 		)
 		return false
 	end
 	if type(root_path) ~= "string" then
-		mp.osd_message("无法定位 PlayKit 安装目录，已停止更新", 8)
+		mp.osd_message(t("root"), 8)
 		return false
 	end
 	return true
@@ -536,7 +579,7 @@ end
 local function run_swap_helper(command, message, extra)
 	local pid = current_pid()
 	if pid == "0" then
-		mp.osd_message("无法确定当前播放器进程，操作已取消", 8)
+		mp.osd_message(t("pid"), 8)
 		return
 	end
 	request_sequence = request_sequence + 1
@@ -560,25 +603,25 @@ end
 
 local function install_now()
 	if truthy_disabled(opts.install_enabled) then
-		mp.osd_message("播放器内安装功能已在 update-check.conf 中关闭", 5)
+		mp.osd_message(t("install_off"), 5)
 		return
 	end
 	if not updater_available() then return end
 	if not local_version or not parse_version(local_version) then
-		mp.osd_message("无法识别当前 PlayKit 版本，不能自动安装", 5)
+		mp.osd_message(t("install_version"), 5)
 		return
 	end
 	if not state.latest_version or not is_newer(state.latest_version, local_version) then
-		mp.osd_message("当前已是最新版本；如需检查请先执行“立即检查更新”", 5)
+		mp.osd_message(t("check_first"), 5)
 		return
 	end
 	local tag = state.latest_tag
 	if type(tag) ~= "string" or tag == "" then tag = "v" .. state.latest_version end
 	if not tag:match("^v?[%w_.%-]+$") then
-		mp.osd_message("Release tag 无效，已停止安装", 5)
+		mp.osd_message(t("tag"), 5)
 		return
 	end
-	run_swap_helper("install", "正在启动更新器…", {
+	run_swap_helper("install", t("start"), {
 		"--repository", opts.repository,
 		"--tag", tag,
 		"--unmanaged", policy(opts.unmanaged, { "capture", "discard", "abort" }, "capture"),
@@ -588,11 +631,11 @@ end
 local function capture_now()
 	if not updater_available() then return end
 	if not local_version or not parse_version(local_version) then
-		mp.osd_message("无法识别当前 PlayKit 版本，不能保存配置修改", 5)
+		mp.osd_message(t("save_version"), 5)
 		return
 	end
 	if not start_status_polling() then return end
-	mp.osd_message("正在保存当前配置修改…", 3)
+	mp.osd_message(t("save"), 3)
 	run_helper({
 		helper_path,
 		"capture",
@@ -603,13 +646,13 @@ end
 
 local function rollback_now()
 	if not updater_available() then return end
-	run_swap_helper("rollback", "正在启动回滚…")
+	run_swap_helper("rollback", t("rollback"))
 end
 
 local function repair_now()
 	if not updater_available() then return end
 	if not start_status_polling() then return end
-	mp.osd_message("正在按当前版本重新应用配置 patch…", 3)
+	mp.osd_message(t("repair"), 3)
 	run_helper({
 		helper_path,
 		"repair",
@@ -641,13 +684,13 @@ end)
 mp.add_key_binding(nil, "snooze", function()
 	state.snoozed_until = os.time() + math.max(1, tonumber(opts.snooze_hours) or 24) * 3600
 	write_state()
-	mp.osd_message("已推迟更新提示", 3)
+	mp.osd_message(t("snooze"), 3)
 end)
 
 mp.add_key_binding(nil, "disable", function()
 	state.disabled = true
 	write_state()
-	mp.osd_message("已关闭 PlayKit 更新检查；删除 update-check-state.json 或使用 reset 可恢复", 5)
+	mp.osd_message(t("disable"), 5)
 end)
 
 mp.add_key_binding(nil, "reset", function()
@@ -655,7 +698,7 @@ mp.add_key_binding(nil, "reset", function()
 	state.snoozed_until = 0
 	state.dismissed_version = ""
 	write_state()
-	mp.osd_message("已恢复 PlayKit 更新检查", 3)
+	mp.osd_message(t("reset"), 3)
 	run_check(true)
 end)
 
@@ -680,15 +723,15 @@ end
 local function start_relaunch()
 	local pid = current_pid()
 	if pid == "0" then
-		mp.osd_message("配置 patch 已重新应用，但无法确定播放器进程；请手动重启播放器", 10)
+		mp.osd_message(t("no_pid"), 10)
 		return
 	end
-	mp.osd_message("配置 patch 已重新应用，即将重启播放器…", 1)
+	mp.osd_message(t("restarting"), 1)
 	mp.add_timeout(0.8, function()
 		-- Don't leave a worker waiting to restart a player that has since
 		-- opened a file. Check again immediately before launching it.
 		if not auto_relaunch_allowed() then
-			mp.osd_message("配置 patch 已重新应用；重启播放器后生效", 8)
+			mp.osd_message(t("restart"), 8)
 			return
 		end
 		-- Relaunch does not swap directories. Start the actual worker directly.
@@ -707,7 +750,7 @@ local function start_relaunch()
 		})
 		if not (ok and result and result.status == 0) then
 			mp.msg.warn("update-check: could not start relaunch helper")
-			mp.osd_message("配置 patch 已重新应用，但无法自动重启；请手动重启播放器", 10)
+			mp.osd_message(t("restart_failed"), 10)
 			return
 		end
 		mp.commandv("quit")
@@ -727,7 +770,7 @@ local function finish_auto_repair(status)
 		if auto_relaunch_allowed() then
 			start_relaunch()
 		else
-			mp.osd_message("配置 patch 已重新应用；重启播放器后生效", 8)
+			mp.osd_message(t("restart"), 8)
 		end
 	elseif status == 4 then
 		-- Repair ran, but the generated configuration is byte-identical (for
@@ -775,10 +818,10 @@ if auto_repair_allowed() then
 			end
 			local detail = ""
 			if result and type(result.stderr) == "string" and #result.stderr > 0 then
-				detail = "：" .. result.stderr:sub(1, 200)
+				detail = ": " .. result.stderr:sub(1, 200)
 			end
 			mp.msg.warn("update-check: automatic repair failed" .. detail)
-			mp.osd_message("用户配置自动修复失败，请查看 portable_config/.playkit/updater.log", 10)
+			mp.osd_message(t("auto_failed"), 10)
 		end)
 	end)
 end

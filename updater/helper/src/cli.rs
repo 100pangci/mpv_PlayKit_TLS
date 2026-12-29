@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::i18n::text;
 use crate::status::{Logger, Reporter};
 use crate::swap::Layout;
 use crate::update::{
@@ -15,24 +16,23 @@ use crate::util::{Failure, Result};
 const USAGE: &str = "\
 playkit-updater {version}
 
-用法:
-  playkit-updater install  --root <安装目录> --repository <owner/repo> --tag <tag>
-                            [--wait-pid <pid>] [--wait-timeout <秒>] [--request-id <id>]
+{usage}:
+  playkit-updater install  --root <root> --repository <owner/repo> --tag <tag>
+                            [--wait-pid <pid>] [--wait-timeout <seconds>] [--request-id <id>]
                             [--unmanaged capture|discard|abort]
                             [--relaunch auto|yes|no] [--detach] [--quiet]
-  playkit-updater capture  --root <安装目录> [--dry-run] [--quiet]
-  playkit-updater repair   --root <安装目录> [--assume-official] [--if-needed] [--quiet]
-  playkit-updater relaunch --root <安装目录> [--wait-pid <pid>] [--wait-timeout <秒>]
+  playkit-updater capture  --root <root> [--dry-run] [--quiet]
+  playkit-updater repair   --root <root> [--assume-official] [--if-needed] [--quiet]
+  playkit-updater relaunch --root <root> [--wait-pid <pid>] [--wait-timeout <seconds>]
                             [--detach] [--quiet]
-  playkit-updater rollback --root <安装目录> [--wait-pid <pid>] [--wait-timeout <秒>]
+  playkit-updater rollback --root <root> [--wait-pid <pid>] [--wait-timeout <seconds>]
                             [--request-id <id>]
                             [--relaunch auto|yes|no] [--detach] [--quiet]
-  playkit-updater verify   --root <安装目录>
-  playkit-updater status   --root <安装目录>
+  playkit-updater verify   --root <root>
+  playkit-updater status   --root <root>
   playkit-updater --version
 
-更新器只从固定的 GitHub Release 下载完整安装包，校验 SHA-256 后在临时目录
-完成全部准备，最后才交换安装目录。当前安装不会在验证完成前被修改。
+{about}
 ";
 
 pub fn run(args: Vec<OsString>) -> Result<i32> {
@@ -40,12 +40,18 @@ pub fn run(args: Vec<OsString>) -> Result<i32> {
         .into_iter()
         .map(|arg| {
             arg.into_string()
-                .map_err(|_| Failure::usage("命令行参数必须是有效的 UTF-8。".to_string()))
+                .map_err(|_| Failure::usage(text("cli.utf", &[])))
         })
         .collect::<Result<Vec<_>>>()?;
     let args: Vec<String> = args.into_iter().filter(|arg| arg != "--worker").collect();
     let Some(command) = args.first().map(String::as_str) else {
-        print!("{}", USAGE.replace("{version}", env!("CARGO_PKG_VERSION")));
+        print!(
+            "{}",
+            USAGE
+                .replace("{version}", env!("CARGO_PKG_VERSION"))
+                .replace("{usage}", &text("cli.usage", &[]))
+                .replace("{about}", &text("cli.about", &[]))
+        );
         return Ok(0);
     };
     match command {
@@ -54,7 +60,13 @@ pub fn run(args: Vec<OsString>) -> Result<i32> {
             Ok(0)
         }
         "--help" | "-h" | "help" => {
-            print!("{}", USAGE.replace("{version}", env!("CARGO_PKG_VERSION")));
+            print!(
+                "{}",
+                USAGE
+                    .replace("{version}", env!("CARGO_PKG_VERSION"))
+                    .replace("{usage}", &text("cli.usage", &[]))
+                    .replace("{about}", &text("cli.about", &[]))
+            );
             Ok(0)
         }
         "install" => install(&args[1..]),
@@ -69,7 +81,7 @@ pub fn run(args: Vec<OsString>) -> Result<i32> {
         "rollback" => rollback(&args[1..]),
         "verify" => verify(&args[1..]),
         "status" => status(&args[1..]),
-        other => Err(Failure::usage(format!("未知命令：{other}"))),
+        other => Err(Failure::usage(text("cli.unknown", &[other]))),
     }
 }
 
@@ -94,9 +106,7 @@ fn install(args: &[String]) -> Result<i32> {
     let detach = has_flag(args, "--detach");
     let source_dir = optional_path(args, "--source-dir");
     if source_dir.is_some() && !cfg!(debug_assertions) {
-        return Err(Failure::usage(
-            "此构建不接受 --source-dir；正式更新只允许从 GitHub HTTPS 下载。",
-        ));
+        return Err(Failure::usage(text("cli.source", &[])));
     }
     if detach {
         return detach_worker("install", args, &root);
@@ -118,11 +128,14 @@ fn install(args: &[String]) -> Result<i32> {
     let report = update::install(&options)?;
     if !quiet {
         println!(
-            "已更新到 {}（原版本 {}）。",
-            report.version, report.previous_version
+            "{}",
+            text(
+                "cli.installed",
+                &[&report.version, &report.previous_version]
+            )
         );
         for warning in &report.warnings {
-            println!("警告：{warning}");
+            println!("{}", text("cli.warning", &[warning]));
         }
     }
     Ok(0)
@@ -159,9 +172,9 @@ fn repair(args: &[String], force_if_needed: bool) -> Result<i32> {
     })?;
     if !quiet {
         if report.repaired {
-            println!("配置 patch 已重新应用。");
+            println!("{}", text("status.repaired", &[]));
         } else {
-            println!("配置 patch 无需重新应用。");
+            println!("{}", text("status.unchanged", &[]));
         }
     }
     if !if_needed {
@@ -231,10 +244,10 @@ fn verify(args: &[String]) -> Result<i32> {
     let root = required_path(args, "--root")?;
     let warnings = update::verify_install(&root)?;
     for warning in &warnings {
-        println!("警告：{warning}");
+        println!("{}", text("cli.warning", &[warning]));
     }
     if warnings.is_empty() {
-        println!("安装状态校验通过。");
+        println!("{}", text("cli.verify", &[]));
     }
     Ok(0)
 }
@@ -270,7 +283,7 @@ fn detach_worker(command: &str, args: &[String], root: &Path) -> Result<i32> {
             let logger = Logger::new(layout.log_path(), has_flag(args, "--quiet"));
             Reporter::new(&layout.root, None, logger)
                 .with_request_id(Some(id))
-                .finish("failed", error.user.clone(), Some(error.detail.clone()));
+                .report("failed", error.message_id, &[], Some(error.detail.clone()));
         }
         return Err(error);
     }
@@ -282,7 +295,7 @@ fn has_flag(args: &[String], name: &str) -> bool {
 }
 
 fn required_value(args: &[String], name: &str) -> Result<String> {
-    optional_value(args, name).ok_or_else(|| Failure::usage(format!("缺少 {name}")))
+    optional_value(args, name).ok_or_else(|| Failure::usage(text("cli.missing", &[name])))
 }
 
 fn optional_value(args: &[String], name: &str) -> Option<String> {
@@ -295,8 +308,9 @@ fn required_path(args: &[String], name: &str) -> Result<PathBuf> {
     let value = required_value(args, name)?;
     let path = PathBuf::from(&value);
     if !path.is_absolute() {
-        return Err(Failure::usage(format!(
-            "{name} 必须是绝对路径（收到 {value:?}）"
+        return Err(Failure::usage(text(
+            "cli.path",
+            &[name, &format!("{value:?}")],
         )));
     }
     Ok(path)
@@ -312,7 +326,7 @@ fn optional_u32(args: &[String], name: &str) -> Result<Option<u32>> {
         Some(value) => value
             .parse::<u32>()
             .map(Some)
-            .map_err(|_| Failure::usage(format!("{name} 必须是非负整数（收到 {value:?}）"))),
+            .map_err(|_| Failure::usage(text("cli.integer", &[name, &format!("{value:?}")]))),
     }
 }
 

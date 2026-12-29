@@ -68,15 +68,12 @@ impl ReleaseManifest {
     pub fn parse(data: &[u8]) -> Result<Self> {
         if data.len() as u64 > MAX_METADATA_BYTES {
             return Err(Failure::failed(
-                "Release 元数据过大。",
+                "error.release_size",
                 format!("manifest.json is {} bytes", data.len()),
             ));
         }
         let manifest: Self = serde_json::from_slice(data).map_err(|error| {
-            Failure::failed(
-                "Release 元数据格式错误。",
-                format!("manifest.json: {error}"),
-            )
+            Failure::failed("error.release_format", format!("manifest.json: {error}"))
         })?;
         manifest.validate()?;
         Ok(manifest)
@@ -85,20 +82,20 @@ impl ReleaseManifest {
     fn validate(&self) -> Result<()> {
         if self.schema == 0 || self.schema > 2 {
             return Err(Failure::failed(
-                "此版本不支持自动安装。",
+                "error.release_manual",
                 format!("release manifest schema {}", self.schema),
             ));
         }
         if crate::util::version_parts(&self.version).is_none() {
             return Err(Failure::failed(
-                "Release 版本号无效。",
+                "error.release_version",
                 format!("version {:?}", self.version),
             ));
         }
         if let Some(tag) = &self.tag {
             if normalize_tag(tag) != self.version {
                 return Err(Failure::failed(
-                    "Release 元数据中的 tag 与版本不一致。",
+                    "error.release_tag",
                     format!("tag {tag:?}, version {:?}", self.version),
                 ));
             }
@@ -106,7 +103,7 @@ impl ReleaseManifest {
         if let Some(repository) = &self.repository {
             if !is_valid_repository(repository) {
                 return Err(Failure::failed(
-                    "Release 元数据中的仓库无效。",
+                    "error.release_repo",
                     format!("repository {repository:?}"),
                 ));
             }
@@ -115,7 +112,7 @@ impl ReleaseManifest {
             if let Some(protocol) = updater.protocol {
                 if protocol != SUPPORTED_UPDATER_PROTOCOL {
                     return Err(Failure::blocked(
-                        "此更新需要更新的更新器，请手动下载新版本。",
+                        "error.new_helper",
                         format!("updater protocol {protocol}"),
                     ));
                 }
@@ -123,7 +120,7 @@ impl ReleaseManifest {
             if let Some(patch_schema) = updater.patch_schema {
                 if !(MIN_PATCH_SCHEMA..=SUPPORTED_PATCH_SCHEMA).contains(&patch_schema) {
                     return Err(Failure::blocked(
-                        "此更新使用不兼容的用户 patch 格式。",
+                        "error.patch_incompatible",
                         format!("patch schema {patch_schema}"),
                     ));
                 }
@@ -133,7 +130,7 @@ impl ReleaseManifest {
                     == Some(std::cmp::Ordering::Greater)
                 {
                     return Err(Failure::blocked(
-                        "此更新需要更新的更新器，请手动下载新版本。",
+                        "error.new_helper",
                         format!(
                             "requires updater {minimum}, this is {}",
                             env!("CARGO_PKG_VERSION")
@@ -145,19 +142,19 @@ impl ReleaseManifest {
         for (platform, entry) in &self.platforms {
             if !is_safe_asset_name(&entry.asset) {
                 return Err(Failure::failed(
-                    "Release 元数据中的资产名无效。",
+                    "error.release_asset",
                     format!("{platform}: {:?}", entry.asset),
                 ));
             }
             if !is_sha256(&entry.sha256) {
                 return Err(Failure::failed(
-                    "Release 元数据中的 SHA-256 无效。",
+                    "error.release_sha",
                     format!("{platform}: {:?}", entry.sha256),
                 ));
             }
             if entry.size == 0 || entry.size > MAX_ARCHIVE_BYTES {
                 return Err(Failure::failed(
-                    "Release 元数据中的资产大小无效。",
+                    "error.release_file_size",
                     format!("{platform}: {}", entry.size),
                 ));
             }
@@ -168,7 +165,7 @@ impl ReleaseManifest {
     pub fn platform(&self, platform: &str) -> Result<&PlatformEntry> {
         self.platforms.get(platform).ok_or_else(|| {
             Failure::failed(
-                "Release 中没有当前平台的安装包。",
+                "error.release_platform",
                 format!(
                     "platform {platform} not in {:?}",
                     self.platforms.keys().collect::<Vec<_>>()
@@ -181,14 +178,14 @@ impl ReleaseManifest {
         let version = normalize_tag(tag);
         if version != self.version {
             return Err(Failure::failed(
-                "Release 版本与请求的 tag 不一致。",
+                "error.tag_mismatch",
                 format!("tag {tag:?} -> {version}, manifest {:?}", self.version),
             ));
         }
         if let Some(found) = &self.repository {
             if !found.eq_ignore_ascii_case(repository) {
                 return Err(Failure::failed(
-                    "Release 属于其他仓库。",
+                    "error.repo_mismatch",
                     format!("manifest repository {found:?}, expected {repository:?}"),
                 ));
             }
@@ -196,7 +193,7 @@ impl ReleaseManifest {
         if let Some(found_tag) = &self.tag {
             if found_tag != tag {
                 return Err(Failure::failed(
-                    "Release tag 不一致。",
+                    "error.release_tag_mismatch",
                     format!("manifest tag {found_tag:?}, requested {tag:?}"),
                 ));
             }
@@ -239,37 +236,41 @@ impl PackageManifest {
     pub fn parse(data: &[u8], source: &str) -> Result<Self> {
         if data.len() as u64 > MAX_METADATA_BYTES {
             return Err(Failure::failed(
-                "包内元数据过大。",
+                "error.package_metadata_size",
                 format!("{source}: {} bytes", data.len()),
             ));
         }
-        serde_json::from_slice(data)
-            .map_err(|error| Failure::failed("包内元数据格式错误。", format!("{source}: {error}")))
+        serde_json::from_slice(data).map_err(|error| {
+            Failure::failed(
+                "error.package_metadata_format",
+                format!("{source}: {error}"),
+            )
+        })
     }
 
     pub fn check(&self, release: &ReleaseManifest, platform: &str, source: &str) -> Result<()> {
         if self.schema != 1 {
             return Err(Failure::failed(
-                "包内元数据 schema 不受支持。",
+                "error.package_schema",
                 format!("{source}: schema {}", self.schema),
             ));
         }
         if self.version != release.version {
             return Err(Failure::failed(
-                "包内版本与 Release 不一致。",
+                "error.version_mismatch",
                 format!("{source}: {:?} != {:?}", self.version, release.version),
             ));
         }
         if self.platform != platform {
             return Err(Failure::failed(
-                "包内平台与当前平台不一致。",
+                "error.package_platform",
                 format!("{source}: {:?} != {platform:?}", self.platform),
             ));
         }
         if let (Some(expected), Some(actual)) = (&release.repository, &self.repository) {
             if !expected.eq_ignore_ascii_case(actual) {
                 return Err(Failure::failed(
-                    "包内仓库与 Release 不一致。",
+                    "error.package_repo",
                     format!("{source}: {actual:?} != {expected:?}"),
                 ));
             }
@@ -277,7 +278,7 @@ impl PackageManifest {
         if let (Some(expected), Some(actual)) = (&release.source_commit, &self.source_commit) {
             if expected != actual {
                 return Err(Failure::failed(
-                    "包内提交与 Release 不一致。",
+                    "error.package_commit",
                     format!("{source}: {actual:?} != {expected:?}"),
                 ));
             }
@@ -285,7 +286,7 @@ impl PackageManifest {
         if let (Some(expected), Some(actual)) = (&release.inputs_hash, &self.inputs_hash) {
             if expected != actual {
                 return Err(Failure::failed(
-                    "包内输入哈希与 Release 不一致。",
+                    "error.package_inputs",
                     format!("{source}: {actual:?} != {expected:?}"),
                 ));
             }
@@ -312,16 +313,16 @@ impl VersionInfo {
     pub fn parse(data: &[u8], source: &str) -> Result<Self> {
         if data.len() as u64 > MAX_METADATA_BYTES {
             return Err(Failure::failed(
-                "包内版本信息过大。",
+                "error.version_size",
                 format!("{source}: {} bytes", data.len()),
             ));
         }
         let info: Self = serde_json::from_slice(data).map_err(|error| {
-            Failure::failed("包内版本信息格式错误。", format!("{source}: {error}"))
+            Failure::failed("error.version_format", format!("{source}: {error}"))
         })?;
         if info.schema != 1 {
             return Err(Failure::failed(
-                "包内版本信息 schema 不受支持。",
+                "error.version_schema",
                 format!("{source}: schema {}", info.schema),
             ));
         }
@@ -331,20 +332,20 @@ impl VersionInfo {
     pub fn check(&self, release: &ReleaseManifest, platform: &str, source: &str) -> Result<()> {
         if self.version != release.version {
             return Err(Failure::failed(
-                "包内版本与 Release 不一致。",
+                "error.version_mismatch",
                 format!("{source}: {:?} != {:?}", self.version, release.version),
             ));
         }
         if self.platform != platform {
             return Err(Failure::failed(
-                "包内平台与当前平台不一致。",
+                "error.package_platform",
                 format!("{source}: {:?} != {platform:?}", self.platform),
             ));
         }
         if let (Some(expected), Some(actual)) = (&release.source_commit, &self.source_commit) {
             if expected != actual {
                 return Err(Failure::failed(
-                    "包内提交与 Release 不一致。",
+                    "error.package_commit",
                     format!("{source}: {actual:?} != {expected:?}"),
                 ));
             }
@@ -352,7 +353,7 @@ impl VersionInfo {
         if let (Some(expected), Some(actual)) = (&release.inputs_hash, &self.inputs_hash) {
             if expected != actual {
                 return Err(Failure::failed(
-                    "包内输入哈希与 Release 不一致。",
+                    "error.package_inputs",
                     format!("{source}: {actual:?} != {expected:?}"),
                 ));
             }
@@ -382,20 +383,20 @@ pub fn parse_sha256sums(text: &str) -> Result<HashMap<String, String>> {
         }
         if !is_sha256(digest) {
             return Err(Failure::failed(
-                "SHA256SUMS 格式错误。",
+                "error.sums_format",
                 format!("line {line_number}: invalid digest"),
             ));
         }
         if !is_safe_asset_name(name) {
             return Err(Failure::failed(
-                "SHA256SUMS 格式错误。",
+                "error.sums_format",
                 format!("line {line_number}: invalid file name {name:?}"),
             ));
         }
         if let Some(existing) = result.get(name) {
             if existing != digest {
                 return Err(Failure::failed(
-                    "SHA256SUMS 包含冲突的校验和。",
+                    "error.sums_conflict",
                     format!("line {line_number}: {name}"),
                 ));
             }
@@ -404,7 +405,7 @@ pub fn parse_sha256sums(text: &str) -> Result<HashMap<String, String>> {
         result.insert(name.to_string(), digest.to_ascii_lowercase());
     }
     if result.is_empty() {
-        return Err(Failure::failed("SHA256SUMS 为空。", "no checksum lines"));
+        return Err(Failure::failed("error.sums_empty", "no checksum lines"));
     }
     Ok(result)
 }
@@ -415,7 +416,7 @@ pub fn expected_asset_name(version: &str, platform: &str) -> Result<String> {
         "linux-x64" => "tar.gz",
         other => {
             return Err(Failure::failed(
-                "不支持的平台。",
+                "error.platform",
                 format!("platform {other:?}"),
             ))
         }

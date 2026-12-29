@@ -4,7 +4,7 @@ setlocal
 set "ROOT=%~dp0..\.."
 pushd "%ROOT%" >nul || exit /b 1
 if not exist "%ROOT%\mpv.com" (
-	echo mpv.com not found in "%ROOT%". 1>&2
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\windows\language.ps1" -MissingPlayer
 	popd >nul
 	exit /b 1
 )

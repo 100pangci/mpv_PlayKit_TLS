@@ -12,7 +12,8 @@
 - Windows：`modes\pure.cmd`、`modes\test.cmd`、`modes\benchmark.cmd`
 - Linux：`modes/pure.sh`、`modes/test.sh`、`modes/benchmark.sh`
 
-它们都以 `--config=no` 启动，不读取 `portable_config/`，日志写在包根目录。
+它们都以 `--config=no` 启动，跳过播放器配置，日志写在包根目录。
+跑分模式单独读取界面语言偏好和内置词典，用于显示文件名旁的提示。
 跑分模式提供 `bench_api_1/2/3` 与 `bench_render_1/2` profile，详见
 [modes/README.md](modes/README.md)。
 
@@ -20,6 +21,12 @@
 
 双击 `windows\install.cmd` 打开图形界面。安装程序只写入当前用户
 （`HKCU`），不需要管理员权限，也不会修改系统级 `HKLM` 或文件默认关联。
+
+就地安装使用当前目录的语言偏好。复制升级和指定目录注册 umpv 时，系统入口使用
+目标目录的偏好，词典取自本次启动的包。新目录、自动模式和无效偏好均按当前用户的
+Windows 显示语言列表选择，默认英语。主词典和英语备份均不可用时，启动错误仍有
+内置英文提示。切换界面语言后重新运行安装或相应注册脚本，
+即可刷新资源管理器中已注册的显示名称。注册标识保持不变，可跨语言卸载。
 
 **先把整个解压文件夹放到准备长期使用的位置，再运行安装脚本。** 图形界面
 直接显示 `mpv.exe` 所在目录。安装和静默安装默认都在此目录就地注册，无需选择路径，

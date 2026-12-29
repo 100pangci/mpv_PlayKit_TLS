@@ -2,9 +2,11 @@
 
 <a name="project-top"></a>
 
+**简体中文** · [繁體中文](README.zh-Hant.md) · [English](README.en.md) · [日本語](README.ja.md)
+
 <p align="center"><img src=".github/readme-banner.svg" width="100%" alt="Media / Windows + Linux — A portable cinema"></p>
 
-<p align="center"><a href="#guide-2">下载与使用</a> &nbsp; · &nbsp; <a href="#guide-3">播放增强</a> &nbsp; · &nbsp; <a href="#guide-4">更新策略</a></p>
+<p align="center"><a href="#guide-1">来源声明</a> &nbsp; · &nbsp; <a href="#guide-2">下载与使用</a> &nbsp; · &nbsp; <a href="#guide-3">播放增强</a> &nbsp; · &nbsp; <a href="#guide-4">更新策略</a></p>
 
 面向 Windows x64 与 Linux x64 的便携式 mpv 发行版。本仓库只保存配置、原创 Lua、
 平台适配、构建脚本和上游来源定义；mpv、yt-dlp、uosc、字体等第三方文件在构建时
@@ -19,8 +21,8 @@ profiles、截图、yt-dlp 在线播放和播放器内更新检测。所有历�
 
 - mpv（Windows: shinchiro 构建；Linux: pkgforge-dev AppImage）
 - yt-dlp
-- uosc（Linux 构建时仅对 `main.lua` 应用自动 UI 缩放补丁；Windows 额外安装原创触控模块，并在构建时对 `main.lua`、`lib/cursor.lua`、`elements/Element.lua`、`elements/Elements.lua`、`elements/Timeline.lua` 应用 Windows 触控补丁，其余文件保持上游）与
-  LXGW WenKai Mono Lite 字体
+- uosc 与 LXGW WenKai Mono Lite 字体。两个平台都应用自动缩放与[界面语言补丁](docs/i18n.md)，
+  Windows 另有触控模块和触控补丁
 - 播放器配置、profiles、按键菜单与原创本地脚本
 - Windows 原生触控：掌机/触屏上第一指即预览横滑进度，支持触控控件/菜单、双击、长按临时倍速、双指缩放平移与触控锁，真实鼠标/触控板输入自动恢复桌面交互；Linux 产物完全不包含（见 [docs/windows-touch.md](docs/windows-touch.md)）
 - 构建时从真正上游下载并校验的 GLSL 着色器：Anime4K v4/GAN、ACNet/ARNet、
@@ -45,6 +47,8 @@ CC BY-NC-SA 4.0，k7/QCOM/ESPCN/LUT/Shadertoy 等来源或授权不明）。这�
 进入仓库或构建产物；随包的 AI shader 权重内嵌在 GLSL/.hook 中，并单独记录模型
 来源与许可证。
 
+<a name="guide-1"></a>
+
 ## 来源声明
 
 本项目源自 [hooke007/mpv_PlayKit](https://github.com/hooke007/mpv_PlayKit)，在其基线
@@ -57,7 +61,7 @@ CC BY-NC-SA 4.0，k7/QCOM/ESPCN/LUT/Shadertoy 等来源或授权不明）。这�
 播放历史与书签直接复用 [Eisa01/mpv-scripts](https://github.com/Eisa01/mpv-scripts)
 的 SimpleHistory / SimpleBookmark，版权归 Eisa AlAwadhi 所有，许可证为
 BSD-2-Clause；完整许可证文本随包放在 `licenses/eisa01-mpv-scripts/LICENSE`。
-本项目未修改上游脚本源码，只添加了 `script-opts` 选项覆盖。
+构建时校验原件后应用[列表与提示翻译补丁](docs/history-i18n.md)，保留原有日志格式与分组。
 
 动态裁切直接复用 [Ashyni/mpv-scripts](https://github.com/Ashyni/mpv-scripts) 的
 `dynamic-crop.lua`（MIT）。它是 dyphire/mpv-config 中同名脚本的原始上游，构建时
@@ -93,6 +97,23 @@ BSD-2-Clause；完整许可证文本随包放在 `licenses/eisa01-mpv-scripts/LI
 `portable_config/` 是完整配置目录。第三方组件的许可证原文位于包内 `licenses/`，
 `licenses/INDEX.json` 记录每个文件的来源和 SHA-256。
 
+### 界面语言 / Language
+
+每个平台的便携包都含简体中文、繁體中文、English 和日本語。默认每次启动跟随
+当前用户的显示语言，无法匹配时用英语。右键或触控打开菜单，选择 **工具 → 界面语言 / Language**。
+`Ctrl+右键` 的原生菜单也有同一入口。勾选表示当前会话的设置，Auto 旁显示识别结果。
+选择后请在方便时重启播放器。切换不会中断播放，也不会改变音轨、字幕或在线字幕检索偏好。
+
+本次启动参数优先于已保存的选择，其次依次使用系统语言和英语。
+`--script-opts-append=playkit-language=ja` 仅本次使用日语，可选
+`auto`、`zh-Hans`、`zh-Hant`、`en`、`ja`。临时传入 `auto` 会忽略已保存的选择。
+要恢复自动识别，选「跟随系统 / Auto」或删除 `portable_config/user/data/language.txt` 后重启。
+
+**English quick start** — Right-click → **Tools → Language**. Look for **Language** even
+in another locale. Choose **English** or **Auto**, then restart mpv. To start in English
+once, run `mpv.exe --script-opts-append=playkit-language=en` (Linux uses `./mpv-playkit`).
+Auto checks the current user's display language on every launch and falls back to English.
+
 <a name="guide-3"></a>
 
 ## 播放增强
@@ -124,8 +145,8 @@ Windows 11 可能优先识别系统三指和四指手势。轻点画面调出控
 
 播放历史与书签使用上游 [Eisa01/mpv-scripts](https://github.com/Eisa01/mpv-scripts)
 的 `SimpleHistory` 与 `SimpleBookmark`（BSD-2-Clause）。两者在构建时按
-`sources.lock.json` 固定的提交下载并校验 SHA-256，不复制进本仓库；PlayKit 只
-提供 `config/common/script-opts/` 下的选项覆盖。数据写入
+`sources.lock.json` 固定的提交下载并校验 SHA-256。PlayKit 提供选项覆盖和
+[界面翻译补丁](docs/history-i18n.md)，这两个脚本只在人工审核后升级。数据写入
 `portable_config/user/data/`，自动更新和回滚都会保留。
 
 | 按键 | 功能 |
@@ -138,11 +159,21 @@ Windows 11 可能优先识别系统三指和四指手势。轻点画面调出控
 | `Alt+B` | 添加文件书签（不带时间点） |
 | `B` | 打开书签列表 |
 | `K` | 打开已分配快捷键的书签列表 |
-| `Ctrl+Alt+1` | 打开“收藏”书签分组 |
+| `Ctrl+Alt+1` | 在书签列表中把当前选中的条目加入「收藏」 |
+
+按 `B` 打开书签列表，用上下方向键选中条目，再按 `Ctrl+Alt+1`。收藏的条目旁会显示
+分组名。查看时可按左右方向键切换到「已分组」筛选，空筛选会跳过。默认只设有「收藏」
+一个分组，`K` 仍只列出已分配快捷键的书签，`Ctrl+1` 至 `Ctrl+9` 仍控制着色器。
 
 如果快捷键被其他程序占用，可在 uosc 的「导航 → 切换历史隐私模式」或原生菜单的「历史与书签 → 切换历史隐私模式」操作。
-屏幕显示 `Incognito Mode Enabled` 代表已开启，`Disabled` 代表已关闭。
-此开关只控制 SimpleHistory 的播放历史，手动书签和 mpv 的断点续播独立保存。
+开启会移除当前自动记录，关闭会恢复记录。手动书签和 mpv 的断点续播独立保存。
+
+| 界面 | 开启提示 | 关闭提示 |
+| --- | --- | --- |
+| 简体中文 | 已开启历史隐私模式 | 已关闭历史隐私模式 |
+| 繁體中文 | 已開啟播放記錄隱私模式 | 已關閉播放記錄隱私模式 |
+| English | History privacy mode on | History privacy mode off |
+| 日本語 | 履歴のプライバシーモードをオンにしました | 履歴のプライバシーモードをオフにしました |
 
 迁移或备份时先退出播放器，再复制 `portable_config/user/data/` 下的 `mpvHistory.log`（历史）和 `mpvBookmark.log`（书签）。排查按键冲突时，`Ctrl+Shift+I` 的绑定见 [input.conf](config/common/input.conf)，`Ctrl+Alt+I` 见 [SimpleHistory.conf](config/common/script-opts/SimpleHistory.conf)。
 

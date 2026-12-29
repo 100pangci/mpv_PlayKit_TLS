@@ -13,11 +13,35 @@ function Read-Installer([string]$Name) {
 
 $install = Read-Installer 'install'
 $uninstall = Read-Installer 'uninstall'
+[void](Read-Installer 'umpv-register')
+[void](Read-Installer 'umpv-unregister')
 $root = Join-Path $Work 'portable [test] & media'
 $dir = Join-Path $root 'installer\windows'
 [void][IO.Directory]::CreateDirectory($dir)
-[void][IO.Directory]::CreateDirectory((Join-Path $root 'portable_config'))
+[void][IO.Directory]::CreateDirectory((Join-Path $root 'portable_config\playkit'))
+Copy-Item -LiteralPath (Join-Path $Stage 'portable_config\playkit\installer.json') -Destination (Join-Path $root 'portable_config\playkit')
 [IO.File]::WriteAllText((Join-Path $root 'mpv.exe'), 'fixture')
+$languageScript = Join-Path $Stage 'installer\windows\language.ps1'
+Copy-Item -LiteralPath $languageScript -Destination $dir
+. $languageScript
+
+# Validate the packaged resources, without writing to the packaged user layer.
+$testPreference = Join-Path $Work 'language.txt'
+$columns = @('en', 'zh-Hans', 'zh-Hant', 'ja')
+for ($i = 0; $i -lt $columns.Count; $i++) {
+    [IO.File]::WriteAllText($testPreference, $columns[$i])
+    if ((Resolve-PlayKitLanguage $testPreference) -ne $columns[$i]) {
+        throw "Installer language preference mismatch ($i)"
+    }
+    $script:PlayKitColumn = $i
+    if (((Get-PlayKitText 'remove_title') + '.lnk') -ne $script:UninstallLinks[$i]) {
+        throw "Installer shortcut mismatch ($i)"
+    }
+    if (-not (Get-PlayKitText 'missing_mpv' $root).Contains($root)) {
+        throw "Installer path argument lost ($i)"
+    }
+}
+if ($script:InstallerFallback.title -ne 'mpv PlayKit Setup') { throw 'Missing English installer resources' }
 
 # Run the real path initialization and install logic from a different cwd.
 $body = $install.Extent.Text
@@ -25,7 +49,7 @@ $firstFunction = $body.IndexOf('function Write-Log')
 if ($firstFunction -lt 0 -or $body.Contains('FolderBrowserDialog')) { throw 'Unexpected installer UI' }
 $probe = $body.Substring(0, $firstFunction)
 foreach ($node in $install.EndBlock.Statements) {
-    if ($node.Name -in @('Install-PlayKit', 'Get-MediaExtensions', 'Get-PackageVersion', 'Get-RepositoryUrl')) {
+    if ($node.Name -in @('Assert-PlayKitPackage', 'Install-PlayKit', 'Get-MediaExtensions', 'Get-PackageVersion', 'Get-RepositoryUrl')) {
         $probe += $node.Extent.Text + [Environment]::NewLine
     }
 }

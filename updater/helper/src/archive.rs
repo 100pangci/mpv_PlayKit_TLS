@@ -49,7 +49,7 @@ pub fn extract_package(
         "linux-x64" => extract_tar_gz(archive, dest, &top_name)?,
         other => {
             return Err(Failure::failed(
-                "不支持的平台。",
+                "error.platform",
                 format!("platform {other:?}"),
             ))
         }
@@ -57,7 +57,7 @@ pub fn extract_package(
     let top = dest.join(&top_name);
     if !top.is_dir() {
         return Err(Failure::failed(
-            "压缩包缺少顶层目录。",
+            "error.archive_root",
             format!("expected {top_name}/ in {}", archive.display()),
         ));
     }
@@ -71,7 +71,7 @@ pub fn extract_package(
     }
     if top_entries.len() != 1 {
         return Err(Failure::failed(
-            "压缩包包含多个顶层条目。",
+            "error.archive_roots",
             format!(
                 "{}: {:?}",
                 archive.display(),
@@ -98,14 +98,14 @@ fn extract_zip(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
         let key = relative.to_string_lossy().to_ascii_lowercase();
         if !seen.insert(key) {
             return Err(Failure::failed(
-                "压缩包包含重复路径。",
+                "error.archive_duplicate",
                 format!("{}: {name:?}", archive.display()),
             ));
         }
         let mode = entry.unix_mode().unwrap_or(0);
         if mode & 0o170000 == 0o120000 {
             return Err(Failure::failed(
-                "压缩包包含符号链接，更新已中止。",
+                "error.archive_symlink",
                 format!("{}: {name:?}", archive.display()),
             ));
         }
@@ -116,7 +116,7 @@ fn extract_zip(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
         let declared = entry.size();
         if declared > MAX_ENTRY_BYTES {
             return Err(Failure::failed(
-                "压缩包中的文件过大。",
+                "error.archive_file_size",
                 format!("{}: {name:?} ({declared} bytes)", archive.display()),
             ));
         }
@@ -125,21 +125,21 @@ fn extract_zip(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
             && declared / entry.compressed_size() > MAX_COMPRESSION_RATIO
         {
             return Err(Failure::failed(
-                "压缩包压缩比异常，更新已中止。",
+                "error.archive_ratio",
                 format!("{}: {name:?}", archive.display()),
             ));
         }
         total = total.saturating_add(declared);
         if total > MAX_UNCOMPRESSED_BYTES {
             return Err(Failure::failed(
-                "压缩包解压后过大。",
+                "error.archive_size",
                 format!("{}: {total} bytes", archive.display()),
             ));
         }
         let target = dest.join(&relative);
         if !is_within(dest, &target) {
             return Err(Failure::failed(
-                "压缩包路径不安全。",
+                "error.archive_path",
                 format!("{}: {name:?}", archive.display()),
             ));
         }
@@ -156,7 +156,7 @@ fn extract_zip(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
             .map_err(|error| io_context(&format!("extract {}", target.display()), error))?;
         if copied != declared {
             return Err(Failure::failed(
-                "压缩包条目大小不一致。",
+                "error.archive_entry_size",
                 format!("{}: {name:?} ({copied} != {declared})", archive.display()),
             ));
         }
@@ -171,7 +171,7 @@ fn extract_zip(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
 
 fn safe_zip_name(name: &str, top_name: &str) -> Result<PathBuf> {
     if name.contains('\0') {
-        return Err(Failure::failed("压缩包路径不安全。", format!("{name:?}")));
+        return Err(Failure::failed("error.archive_path", format!("{name:?}")));
     }
     let normalized = name.replace('\\', "/");
     let path = relative_path(&normalized)?;
@@ -180,7 +180,7 @@ fn safe_zip_name(name: &str, top_name: &str) -> Result<PathBuf> {
         Some(Component::Normal(first)) if first.to_string_lossy() == top_name => {}
         _ => {
             return Err(Failure::failed(
-                "压缩包顶层目录不正确。",
+                "error.archive_top",
                 format!("{name:?}, expected {top_name}/"),
             ))
         }
@@ -207,7 +207,7 @@ fn extract_tar_gz(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
         let key = relative.to_string_lossy().to_string();
         if !seen.insert(key) {
             return Err(Failure::failed(
-                "压缩包包含重复路径。",
+                "error.archive_duplicate",
                 format!("{}: {name:?}", archive.display()),
             ));
         }
@@ -215,7 +215,7 @@ fn extract_tar_gz(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
         let target = dest.join(&relative);
         if !is_within(dest, &target) {
             return Err(Failure::failed(
-                "压缩包路径不安全。",
+                "error.archive_path",
                 format!("{}: {name:?}", archive.display()),
             ));
         }
@@ -226,14 +226,14 @@ fn extract_tar_gz(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
         if entry_type.is_symlink() {
             let link = entry.link_name()?.ok_or_else(|| {
                 Failure::failed(
-                    "压缩包中的符号链接无效。",
+                    "error.symlink_invalid",
                     format!("{}: {name:?}", archive.display()),
                 )
             })?;
             let resolved = lexical_join(target.parent().unwrap_or(dest), &link);
             if link.is_absolute() || !is_within(&dest.join(top_name), &resolved) {
                 return Err(Failure::failed(
-                    "压缩包中的符号链接指向包外，更新已中止。",
+                    "error.symlink_outside",
                     format!("{}: {name:?} -> {link:?}", archive.display()),
                 ));
             }
@@ -250,7 +250,7 @@ fn extract_tar_gz(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
             #[cfg(not(unix))]
             {
                 return Err(Failure::failed(
-                    "当前平台不支持压缩包中的符号链接。",
+                    "error.symlink_platform",
                     format!("{}: {name:?}", archive.display()),
                 ));
             }
@@ -258,20 +258,20 @@ fn extract_tar_gz(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
         if entry_type.is_hard_link() {
             let link = entry.link_name()?.ok_or_else(|| {
                 Failure::failed(
-                    "压缩包中的硬链接无效。",
+                    "error.hardlink_invalid",
                     format!("{}: {name:?}", archive.display()),
                 )
             })?;
             let resolved = lexical_join(dest, &link);
             if link.is_absolute() || !is_within(&dest.join(top_name), &resolved) {
                 return Err(Failure::failed(
-                    "压缩包中的硬链接指向包外，更新已中止。",
+                    "error.hardlink_outside",
                     format!("{}: {name:?} -> {link:?}", archive.display()),
                 ));
             }
             if !resolved.exists() {
                 return Err(Failure::failed(
-                    "压缩包中的硬链接目标不存在。",
+                    "error.hardlink_missing",
                     format!("{}: {name:?} -> {link:?}", archive.display()),
                 ));
             }
@@ -284,21 +284,21 @@ fn extract_tar_gz(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
         }
         if !entry_type.is_file() {
             return Err(Failure::failed(
-                "压缩包包含不支持的文件类型，更新已中止。",
+                "error.archive_type",
                 format!("{}: {name:?}", archive.display()),
             ));
         }
         let declared = entry.header().size()?;
         if declared > MAX_ENTRY_BYTES {
             return Err(Failure::failed(
-                "压缩包中的文件过大。",
+                "error.archive_file_size",
                 format!("{}: {name:?} ({declared} bytes)", archive.display()),
             ));
         }
         total = total.saturating_add(declared);
         if total > MAX_UNCOMPRESSED_BYTES {
             return Err(Failure::failed(
-                "压缩包解压后过大。",
+                "error.archive_size",
                 format!("{}: {total} bytes", archive.display()),
             ));
         }
@@ -315,7 +315,7 @@ fn extract_tar_gz(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
             .map_err(|error| io_context(&format!("extract {}", target.display()), error))?;
         if copied != declared {
             return Err(Failure::failed(
-                "压缩包条目大小不一致。",
+                "error.archive_entry_size",
                 format!("{}: {name:?} ({copied} != {declared})", archive.display()),
             ));
         }
@@ -331,7 +331,7 @@ fn extract_tar_gz(archive: &Path, dest: &Path, top_name: &str) -> Result<()> {
 
 fn safe_tar_name(name: &str, top_name: &str) -> Result<PathBuf> {
     if name.contains('\0') {
-        return Err(Failure::failed("压缩包路径不安全。", format!("{name:?}")));
+        return Err(Failure::failed("error.archive_path", format!("{name:?}")));
     }
     let path = relative_path(name)?;
     let mut components = path.components();
@@ -339,7 +339,7 @@ fn safe_tar_name(name: &str, top_name: &str) -> Result<PathBuf> {
         Some(Component::Normal(first)) if first.to_string_lossy() == top_name => {}
         _ => {
             return Err(Failure::failed(
-                "压缩包顶层目录不正确。",
+                "error.archive_top",
                 format!("{name:?}, expected {top_name}/"),
             ))
         }
@@ -400,7 +400,7 @@ pub fn verify_package_tree(
         let path = top.join(relative);
         if !path.is_file() {
             return Err(Failure::failed(
-                "更新包结构不完整。",
+                "error.package_structure",
                 format!("missing {}", path.display()),
             ));
         }
@@ -409,7 +409,7 @@ pub fn verify_package_tree(
         for relative in ["mpv.exe", "yt-dlp.exe", "updater/playkit-updater.exe"] {
             if !top.join(relative).is_file() {
                 return Err(Failure::failed(
-                    "更新包结构不完整。",
+                    "error.package_structure",
                     format!("missing {}", top.join(relative).display()),
                 ));
             }
@@ -424,7 +424,7 @@ pub fn verify_package_tree(
             let path = top.join(relative);
             if !path.is_file() {
                 return Err(Failure::failed(
-                    "更新包结构不完整。",
+                    "error.package_structure",
                     format!("missing {}", path.display()),
                 ));
             }
@@ -434,7 +434,7 @@ pub fn verify_package_tree(
         make_executable(&top.join("mpv").join("AppRun"))?;
     } else {
         return Err(Failure::failed(
-            "不支持的平台。",
+            "error.platform",
             format!("platform {platform:?}"),
         ));
     }
@@ -445,7 +445,7 @@ pub fn verify_package_tree(
     version_info.check(release, platform, "playkit-version.json")?;
     if version_info.version != *version {
         return Err(Failure::failed(
-            "包内版本不正确。",
+            "error.package_version",
             format!("{} != {version}", version_info.version),
         ));
     }
@@ -458,7 +458,7 @@ pub fn verify_package_tree(
             let expected = expected_top(version, platform);
             if root != &expected {
                 return Err(Failure::failed(
-                    "包内顶层目录声明不一致。",
+                    "error.package_root",
                     format!("manifest root {root:?}, expected {expected:?}"),
                 ));
             }
@@ -466,7 +466,7 @@ pub fn verify_package_tree(
         if let Some(asset) = &package.asset {
             if asset != archive_asset {
                 return Err(Failure::failed(
-                    "包内资产名与 Release 不一致。",
+                    "error.package_asset",
                     format!("manifest asset {asset:?}, expected {archive_asset:?}"),
                 ));
             }
@@ -484,7 +484,7 @@ pub fn verify_package_tree(
     ] {
         if top.join(forbidden).exists() {
             return Err(Failure::failed(
-                "更新包包含运行时状态。",
+                "error.package_state",
                 format!("unexpected {}", top.join(forbidden).display()),
             ));
         }
@@ -513,13 +513,13 @@ fn verify_user_data_tree(top: &Path) -> Result<()> {
             .map_err(|error| io_context(&format!("stat {}", path.display()), error))?;
         if metadata.is_dir() {
             return Err(Failure::failed(
-                "更新包包含未声明的用户数据目录。",
+                "error.package_user_dir",
                 format!("{}", path.display()),
             ));
         }
         if !metadata.is_file() {
             return Err(Failure::failed(
-                "更新包包含不支持的用户数据类型。",
+                "error.package_user_type",
                 format!("{}", path.display()),
             ));
         }
@@ -535,12 +535,12 @@ fn verify_user_data_tree(top: &Path) -> Result<()> {
             .iter()
             .any(|known| known.ends_with(&format!("/{relative}")))
         {
-            "运行时日志"
+            "error.runtime_files"
         } else {
-            "未声明的用户数据"
+            "error.user_files"
         };
         return Err(Failure::failed(
-            format!("更新包包含{kind}。"),
+            kind,
             format!("unexpected {}", path.display()),
         ));
     }
@@ -563,19 +563,19 @@ fn verify_inventory(top: &Path) -> Result<()> {
         fs::read(&path).map_err(|error| io_context(&format!("read {}", path.display()), error))?;
     let inventory: Inventory = serde_json::from_slice(&data).map_err(|error| {
         Failure::failed(
-            "包内文件清单格式错误。",
+            "error.inventory_format",
             format!("{}: {error}", path.display()),
         )
     })?;
     if inventory.schema != 1 {
         return Err(Failure::failed(
-            "包内文件清单 schema 不受支持。",
+            "error.inventory_schema",
             format!("{}: schema {}", path.display(), inventory.schema),
         ));
     }
     if inventory.files.is_empty() {
         return Err(Failure::failed(
-            "包内文件清单为空。",
+            "error.inventory_empty",
             format!("{}", path.display()),
         ));
     }
@@ -583,21 +583,21 @@ fn verify_inventory(top: &Path) -> Result<()> {
     for (relative, expected) in &inventory.files {
         if !is_sha256(expected) {
             return Err(Failure::failed(
-                "包内文件清单包含无效哈希。",
+                "error.inventory_hash",
                 format!("{relative}: {expected:?}"),
             ));
         }
         let path = portable.join(relative_path(relative)?);
         if !path.is_file() {
             return Err(Failure::failed(
-                "包内文件清单列出的文件缺失。",
+                "error.inventory_missing",
                 format!("{}", path.display()),
             ));
         }
         let actual = sha256_file(&path)?;
         if !actual.eq_ignore_ascii_case(expected) {
             return Err(Failure::failed(
-                "包内文件清单校验失败。",
+                "error.inventory_check",
                 format!("{relative}: {actual} != {expected}"),
             ));
         }
@@ -634,13 +634,13 @@ fn verify_inventory(top: &Path) -> Result<()> {
             }
             if !metadata.is_file() {
                 return Err(Failure::failed(
-                    "包内包含不支持的文件类型。",
+                    "error.package_type",
                     format!("{}", path.display()),
                 ));
             }
             if !inventory.files.contains_key(&relative) {
                 return Err(Failure::failed(
-                    "包内文件未登记在文件清单中。",
+                    "error.inventory_unknown",
                     relative.to_string(),
                 ));
             }
@@ -664,34 +664,31 @@ fn verify_state(state_dir: &Path, release: &ReleaseManifest) -> Result<()> {
     let data =
         fs::read(&path).map_err(|error| io_context(&format!("read {}", path.display()), error))?;
     let state: State = serde_json::from_slice(&data).map_err(|error| {
-        Failure::failed(
-            "包内更新状态格式错误。",
-            format!("{}: {error}", path.display()),
-        )
+        Failure::failed("error.state_format", format!("{}: {error}", path.display()))
     })?;
     if state.schema != 1 {
         return Err(Failure::failed(
-            "包内更新状态 schema 不受支持。",
+            "error.state_schema",
             format!("{}: schema {}", path.display(), state.schema),
         ));
     }
     if let Some(version) = &state.installed_version {
         if version != &release.version {
             return Err(Failure::failed(
-                "包内更新状态版本不一致。",
+                "error.state_version",
                 format!("{}: {version:?} != {:?}", path.display(), release.version),
             ));
         }
     }
     if state.official.is_empty() || state.generated.is_empty() {
         return Err(Failure::failed(
-            "包内更新状态缺少官方配置基线。",
+            "error.state_config",
             format!("{}", path.display()),
         ));
     }
     if state.official != state.generated {
         return Err(Failure::failed(
-            "包内更新状态不应包含用户 patch。",
+            "error.state_patches",
             format!("{}", path.display()),
         ));
     }
@@ -699,14 +696,14 @@ fn verify_state(state_dir: &Path, release: &ReleaseManifest) -> Result<()> {
         let baseline = state_dir.join("official").join(relative_path(relative)?);
         if !baseline.is_file() {
             return Err(Failure::failed(
-                "包内官方配置基线缺失。",
+                "error.package_config",
                 format!("{}", baseline.display()),
             ));
         }
         let actual = crate::util::sha256_file(&baseline)?;
         if &actual != hash {
             return Err(Failure::failed(
-                "包内官方配置基线校验失败。",
+                "error.package_config_hash",
                 format!("{}: {actual} != {hash}", baseline.display()),
             ));
         }

@@ -22,7 +22,11 @@ from .common import (
     run_cli,
     sha256_file,
 )
+from . import i18n
 from .extract import DEFAULT_REMOVED_HOOKS, hook_is_removed
+from .patch_eisa import verify_eisa
+from .patch_uosc_i18n import patch_uosc_i18n
+from .uosc_languages import LOCALES, translation_keys, validate_catalog
 from .patch_uosc_touch import (
     TOUCH_FILES,
     TOUCH_MARKER,
@@ -40,6 +44,9 @@ from .userstate import (
 PACKAGE_USER_DATA_README = f"portable_config/{USER_DATA_README}"
 
 REQUIRED = [
+    *i18n.REQUIRED,
+    "installer/windows/language.ps1",
+    "installer/modes/benchmark.lua",
     "portable_config/mpv.conf",
     "portable_config/input.conf",
     "portable_config/profiles.conf",
@@ -83,6 +90,7 @@ REQUIRED = [
     "installer/README.md",
 ]
 WINDOWS_REQUIRED = [
+    *i18n.TOUCH,
     "mpv.exe",
     "umpv.exe",
     "yt-dlp.exe",
@@ -98,7 +106,7 @@ WINDOWS_REQUIRED = [
     "installer/windows/mpv-playkit.ico",
     *TOUCH_FILES,
 ]
-LINUX_FORBIDDEN_TOUCH = list(TOUCH_FILES)
+LINUX_FORBIDDEN_TOUCH = [*TOUCH_FILES, *i18n.TOUCH]
 LINUX_REQUIRED = [
     "mpv/AppRun",
     "mpv-playkit",
@@ -519,7 +527,14 @@ def check_stage(stage: Path, platform: str, version: str | None) -> None:
     if not update_check_gate_ok(update_check):
         fail("update-check.lua must gate on enabled=no before any subprocess call")
 
-    uosc_main = (portable / "scripts" / "uosc" / "main.lua").read_text(encoding="utf-8")
+    i18n.prepare(stage, verify=True)
+    verify_eisa(stage)
+    patch_uosc_i18n(stage, verify=True)
+    uosc = portable / "scripts/uosc"
+    keys = translation_keys(uosc)
+    for language in LOCALES:
+        validate_catalog(language, read_json(uosc / "intl" / f"{language}.json"), keys)
+    uosc_main = (uosc / "main.lua").read_text(encoding="utf-8")
     if "-- Modified by mpv PlayKit" not in uosc_main:
         fail("uosc main.lua is missing the mpv PlayKit automatic UI-scale patch")
     uosc_conf = (portable / "script-opts" / "uosc.conf").read_text(encoding="utf-8")
@@ -545,7 +560,7 @@ def check_stage(stage: Path, platform: str, version: str | None) -> None:
             if TOUCH_MARKER in text or "playkit_touch" in text:
                 fail(f"Linux package must not contain Windows touch code: {relative}")
         if "state.base_scale" in uosc_main or "playkit_touch_runtime" in uosc_main:
-            fail("Linux uosc main.lua must keep the original UI-scale patch only")
+            fail("Linux uosc main.lua must not contain Windows touch scaling")
 
     manifest = read_json(stage / "manifest.json")
     if version and manifest.get("playkit_version") != version:

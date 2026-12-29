@@ -137,8 +137,11 @@ manifests + GitHub API
 - `scripts/local/*.lua` 和 `updater/update-check.lua` 在构建时复制到
   `portable_config/scripts/` 根目录；mpv 会自动加载，不要为它们添加显式
   `script=` 配置。
-- `build/patch_uosc.py` 只修改上游 `scripts/uosc/main.lua` 以加入自动 UI 缩放。
-  上游锚点变化时构建必须失败，不要放宽为静默跳过；除该文件外 uosc 保持上游。
+- `build/patch_uosc.py` 为 `main.lua` 加入自动 UI 缩放。两平台都应用
+  `build/patch_uosc_i18n.py`、`build/uosc_languages.py`，Windows 另应用
+  `build/patch_uosc_touch.py`。上游锚点变化时构建必须失败。界面词典和加载规则
+  见 `docs/i18n.md`。Eisa01 的列表和 OSD 补丁须同时校验原件与成品，
+  见 `docs/history-i18n.md`。
 - GLSL shader 由 `manifests/shaders.yml` 的 `raw-files` 固定到上游 commit，
   安装到 manifest 声明的精确目标；包内不允许其他 `.glsl`。
 - shader pin 的月度刷新由 `build.shader_update` 完成；`update.mode` 仅允许

@@ -25,35 +25,37 @@ pub enum ErrorKind {
 #[derive(Debug, Clone)]
 pub struct Failure {
     pub kind: ErrorKind,
-    /// Short, user-facing Chinese text. Never contains a traceback.
+    /// Stable wire identifier and its localized, human-readable fallback.
+    pub message_id: &'static str,
     pub user: String,
     /// Technical detail for the log; may contain English text and paths.
     pub detail: String,
 }
 
 impl Failure {
-    pub fn new(kind: ErrorKind, user: impl Into<String>, detail: impl Into<String>) -> Self {
+    pub fn new(kind: ErrorKind, user: &'static str, detail: impl Into<String>) -> Self {
         Self {
             kind,
-            user: user.into(),
+            message_id: user,
+            user: crate::i18n::text(user, &[]),
             detail: detail.into(),
         }
     }
 
-    pub fn blocked(user: impl Into<String>, detail: impl Into<String>) -> Self {
+    pub fn blocked(user: &'static str, detail: impl Into<String>) -> Self {
         Self::new(ErrorKind::Blocked, user, detail)
     }
 
-    pub fn failed(user: impl Into<String>, detail: impl Into<String>) -> Self {
+    pub fn failed(user: &'static str, detail: impl Into<String>) -> Self {
         Self::new(ErrorKind::Failed, user, detail)
     }
 
     pub fn usage(detail: impl Into<String>) -> Self {
-        Self::new(ErrorKind::Usage, "更新器参数错误。", detail)
+        Self::new(ErrorKind::Usage, "error.usage", detail)
     }
 
     pub fn internal(detail: impl Into<String>) -> Self {
-        Self::new(ErrorKind::Internal, "更新器内部错误。", detail)
+        Self::new(ErrorKind::Internal, "error.internal", detail)
     }
 }
 
@@ -69,30 +71,30 @@ pub type Result<T> = std::result::Result<T, Failure>;
 
 impl From<io::Error> for Failure {
     fn from(value: io::Error) -> Self {
-        Failure::failed("文件操作失败。", format!("io error: {value}"))
+        Failure::failed("error.io", format!("io error: {value}"))
     }
 }
 
 impl From<serde_json::Error> for Failure {
     fn from(value: serde_json::Error) -> Self {
-        Failure::failed("更新元数据格式错误。", format!("json error: {value}"))
+        Failure::failed("error.metadata", format!("json error: {value}"))
     }
 }
 
 impl From<zip::result::ZipError> for Failure {
     fn from(value: zip::result::ZipError) -> Self {
-        Failure::failed("压缩包解析失败。", format!("zip error: {value}"))
+        Failure::failed("error.archive", format!("zip error: {value}"))
     }
 }
 
 impl From<url::ParseError> for Failure {
     fn from(value: url::ParseError) -> Self {
-        Failure::failed("下载地址无效。", format!("url error: {value}"))
+        Failure::failed("error.url", format!("url error: {value}"))
     }
 }
 
 pub fn io_context(context: &str, error: io::Error) -> Failure {
-    Failure::failed("文件操作失败。", format!("{context}: {error}"))
+    Failure::failed("error.io", format!("{context}: {error}"))
 }
 
 pub fn sha256_file(path: &Path) -> Result<String> {
@@ -135,6 +137,21 @@ pub fn is_sha256(value: &str) -> bool {
 }
 
 pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
+    atomic_replace_with(path, |file| file.write_all(data))
+}
+
+pub(crate) fn atomic_copy(source: &Path, destination: &Path) -> Result<()> {
+    let mut input =
+        File::open(source).map_err(|e| io_context(&format!("read {}", source.display()), e))?;
+    atomic_replace_with(destination, |output| {
+        #[cfg(unix)]
+        output.set_permissions(input.metadata()?.permissions())?;
+        io::copy(&mut input, output)?;
+        Ok(())
+    })
+}
+
+fn atomic_replace_with(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| io_context(&format!("create {}", parent.display()), e))?;
@@ -159,10 +176,9 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
             Err(error) => return Err(io_context("create atomic temporary file", error)),
         }
     }
-    let (temp_path, mut file) = temp
-        .ok_or_else(|| Failure::failed("无法创建安全的临时文件。", "temporary name collisions"))?;
-    let write_result = file
-        .write_all(data)
+    let (temp_path, mut file) =
+        temp.ok_or_else(|| Failure::failed("error.temporary", "temporary name collisions"))?;
+    let write_result = write(&mut file)
         .and_then(|_| file.sync_all())
         .map_err(|e| io_context(&format!("write {}", temp_path.display()), e));
     drop(file);
@@ -211,7 +227,7 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
     let data = fs::read(path).map_err(|e| io_context(&format!("read {}", path.display()), e))?;
     serde_json::from_slice(&data)
-        .map_err(|e| Failure::failed("更新元数据格式错误。", format!("{}: {e}", path.display())))
+        .map_err(|e| Failure::failed("error.metadata", format!("{}: {e}", path.display())))
 }
 
 pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
@@ -393,12 +409,12 @@ pub fn normalize_lexical(path: &Path) -> PathBuf {
 /// Convert a package-relative path with `/` separators into a safe local path.
 pub fn relative_path(value: &str) -> Result<PathBuf> {
     if value.is_empty() {
-        return Err(Failure::failed("包内路径为空。", "empty relative path"));
+        return Err(Failure::failed("error.path_empty", "empty relative path"));
     }
     let normalized = value.replace('\\', "/");
     if normalized.starts_with('/') {
         return Err(Failure::failed(
-            "包内路径不安全。",
+            "error.path_unsafe",
             format!("absolute path in {value:?}"),
         ));
     }
@@ -409,20 +425,20 @@ pub fn relative_path(value: &str) -> Result<PathBuf> {
         }
         if part == ".." {
             return Err(Failure::failed(
-                "包内路径不安全。",
+                "error.path_unsafe",
                 format!("path traversal in {value:?}"),
             ));
         }
         if part.contains('\0') || part.contains(':') {
             return Err(Failure::failed(
-                "包内路径不安全。",
+                "error.path_unsafe",
                 format!("unsafe path component in {value:?}"),
             ));
         }
         result.push(part);
     }
     if result.as_os_str().is_empty() {
-        return Err(Failure::failed("包内路径为空。", "empty relative path"));
+        return Err(Failure::failed("error.path_empty", "empty relative path"));
     }
     Ok(result)
 }

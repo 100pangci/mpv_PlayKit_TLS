@@ -1544,6 +1544,13 @@ class InstallerTests(unittest.TestCase):
             installer = package / "installer" / "windows" / "install.ps1"
             installer.parent.mkdir(parents=True)
             installer.write_bytes(source.read_bytes())
+            language = source.with_name("language.ps1")
+            installer.with_name(language.name).write_bytes(language.read_bytes())
+            resources = package / "portable_config" / "playkit"
+            resources.mkdir(parents=True)
+            (resources / "installer.json").write_bytes(
+                (ROOT / "config" / "common" / "playkit" / "installer.json").read_bytes()
+            )
             target = Path(directory) / "安装目标"
             probe = Path(directory) / "probe.ps1"
             probe.write_text(
@@ -1665,6 +1672,7 @@ try {
                 portable / "update-check-state.json",
                 portable / "user" / "data" / "mpvHistory.log",
                 portable / "user" / "data" / "mpvBookmark.log",
+                portable / "user" / "data" / "language.txt",
                 portable / "user" / "screenshots" / "shot.png",
                 portable / "user" / "screenshot-tools" / "queue.jsonl",
                 portable / "user" / "patches" / "auto" / "v2" / "input.conf.patch",
@@ -3190,6 +3198,20 @@ class WorkflowTests(unittest.TestCase):
 
     def _runs(self, job: dict) -> str:
         return "\n".join(str(step.get("run", "")) for step in job.get("steps") or [])
+
+    def test_platform_language_regressions_are_required(self) -> None:
+        jobs = self._workflow("build.yml")["jobs"]
+        for version in ("5.3", "5.4"):
+            self.assertIn(f"lua{version} tests/lua/test_inspector.lua", self._runs(jobs["tests"]))
+        windows = self._runs(jobs["windows-x64"])
+        for suite in ("test_build.InstallerTests", "test_update_languages.NativeLanguageTests",
+                      "test_installer_languages.InstallerLanguageTests"):
+            self.assertIn(suite, windows)
+        for platform in ("windows-x64", "linux-x64"):
+            commands = self._runs(jobs[platform])
+            required = commands.index("python tests/run_required.py test_player_languages")
+            self.assertLess(commands.index("python -m build.assemble"), required)
+            self.assertLess(required, commands.index("python -m build.smoke"))
 
     def test_every_remote_action_is_pinned_to_a_full_commit(self) -> None:
         pattern = re.compile(

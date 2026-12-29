@@ -29,6 +29,10 @@ Linux：
 启动器会把额外参数原样传给 mpv，后出现的 `--profile=` 会覆盖文件里的默认值。
 日志写在包根目录；移动包后日志不会跟着 `portable_config` 走。
 
+跑分模式额外加载 `benchmark.lua`，只为屏幕提示读取语言偏好和内置词典。
+本次启动可以使用 `--script-opts-append=playkit-language=ja` 覆盖语言。
+纯净和测试模式不加载这个脚本。
+
 ## 跑分预设
 
 `benchmark.conf` 定义了两组正交的 profile：

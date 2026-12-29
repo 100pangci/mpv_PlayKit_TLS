@@ -14,7 +14,7 @@ VapourSynth 与 AI 滤镜不进入本发行版；少量许可证、来源明确�
 | 基线文件 | 处置 | 当前实现 |
 | --- | --- | --- |
 | `uosc/elements/Logo.lua` | 重写 | `scripts/local/idle-brand.lua`：原创绘图代码，复现 mpv OSC 空闲徽标造型（设计来自 mpv 的 `player/lua/osc.lua`，GPL-2.0-or-later / LGPL-2.1-or-later）；不使用基线的 `Logo.lua` 代码 |
-| `uosc/lib/lang.lua` | 由上游替代 | 使用 uosc 5.13.0 官方 `lib/intl.lua`（LGPL-2.1），不复制基线的部分副本；`uosc.conf` 设置 `languages=slang,zh-hans,zh,en` |
+| `uosc/lib/lang.lua` | 由上游替代 | 在 uosc 5.13.0 上游 `lib/intl.lua`（LGPL-2.1-or-later）初始化时接入 [PlayKit 界面语言](i18n.md)。`languages=slang,zh-hans,zh,en` 继续用于在线字幕检索 |
 | `input_plus.lua` | 重写 | `scripts/local/input_plus.lua`：原创实现按键名检测、信息面板、导入、设备/轨道/章节工具、播放列表与 AB 并轨等 P0–P2 功能；不包含基线代码，也不调用 PowerShell |
 | `save_global_props.lua` | 重写 | `scripts/local/save_global_props.lua`：原创属性保存/恢复，默认 `volume,mute` |
 | `thumb_engine/batch.lua` | 合并重写 | 统一由 `scripts/local/thumbfast.lua` 实现，不再存在 `thumb_engine/` 目录 |
@@ -35,12 +35,15 @@ VapourSynth 与 AI 滤镜不进入本发行版；少量许可证、来源明确�
 | `pip.lua` | 画中画窗口控制 | 本项目原创 |
 | `dynamic_crop.lua`（构建时下载，不在 `scripts/local/`） | 动态黑边检测与裁切 | [Ashyni/mpv-scripts](https://github.com/Ashyni/mpv-scripts) 上游（MIT），dyphire/mpv-config 同名脚本的原始上游；PlayKit 只覆盖选项 |
 | `update-check.lua` | GitHub Release 更新提示 | 本项目原创 |
+| `playkit_language.lua` | 原生菜单翻译与界面语言选择 | 本项目原创。公共模块放在 `portable_config/playkit/`，由各个 Lua 环境独立载入 |
 
 播放历史与书签不复制任何基线代码，而是使用上游
 [Eisa01/mpv-scripts](https://github.com/Eisa01/mpv-scripts) 的
 `SimpleHistory.lua` / `SimpleBookmark.lua`（BSD-2-Clause）。两者由
 `manifests/scripts.yml` 固定到完整 commit，构建时下载并由 `sources.lock.json`
-校验 SHA-256；包内同时提供上游许可证文本。PlayKit 只通过
+校验 SHA-256，包内同时提供上游许可证文本。`build/patch_eisa.py` 校验原件后
+接入列表和 OSD 翻译，并再次验证成品哈希。详见[历史与书签适配](history-i18n.md)。
+PlayKit 通过
 [SimpleHistory.conf](../config/common/script-opts/SimpleHistory.conf) 和 [SimpleBookmark.conf](../config/common/script-opts/SimpleBookmark.conf) 调整日志路径、快捷键和列表样式。历史与书签分别使用 `portable_config/user/data/mpvHistory.log` 和 `portable_config/user/data/mpvBookmark.log`，由更新器保留。
 
 历史隐私模式有两条按键路径。`Ctrl+Shift+I` 在 [input.conf](../config/common/input.conf) 中调用 `SimpleHistory/history-incognito-mode`，`Ctrl+Alt+I` 由脚本选项绑定。更新上游后，[冒烟测试](../tests/lua/smoke_history.lua) 会在隔离目录中播放样本，依次触发两个按键和脚本绑定，检查记录是否移除、恢复、再移除。通过标记为 `HISTORY_PRIVACY_OK`，仅看到屏幕提示不足以判断日志是否写入。
@@ -76,16 +79,18 @@ PowerShell、Python 或其他外部解释器；AB 并轨只使用 mpv 的
 - 基线包含 25 个 uosc Lua 文件，其中 16 个与上游逐字节一致，9 个被修改；这 9 个
   修改版的许可证状态无法逐文件确认。
 - 本仓库不导入这些修改版，而是从 `tomasklaen/uosc` 的官方 Release 下载
-  `uosc.zip`。Linux 包除 `portable_config/scripts/uosc/main.lua` 外其余文件保持
-  上游版本；Windows 包另修改 `lib/cursor.lua`、`elements/Element.lua`、
-  `elements/Elements.lua`，并在 `lib/playkit_touch/` 安装本项目原创的
-  `gestures.lua`、`adapter.lua`、`hud.lua`。uosc 自带的 `lib/fzy.lua`（MIT）和
+  `uosc.zip`。uosc 自带的 `lib/fzy.lua`（MIT）和
   `lib/utils.lua` 中的 MPL-2.0 片段保留原文件头，完整许可证文本随包提供。
 - 构建阶段由 `build/patch_uosc.py` 对 `main.lua` 应用一处 PlayKit 补丁：新增
   `scale=0` 自动 UI 缩放，并在窗口移动到不同显示器时重新计算。修改文件带有
   明确的修改说明（含日期）；若上游锚点变化，构建会失败而不是静默跳过。
+- 两个平台都在 `main.lua`、`lib/intl.lua`、`lib/menus.lua`、`lib/buttons.lua`、
+  `lib/utils.lua` 和 `elements/Controls.lua` 接入界面语言。
+  `build/uosc_languages.py` 补全简繁中文词典并加入日语，核对实际 `t()` 调用。
 - Windows 构建随后由 `build/patch_uosc_touch.py` 应用带独立版本标记的
-  `playkit-touch v1` 补丁（仅 Windows；Linux 产物不含模块、标记或配置）。补丁
+  `playkit-touch v1` 补丁，涉及 `main.lua`、`lib/cursor.lua`、`elements/Element.lua`、
+  `elements/Elements.lua` 和 `elements/Timeline.lua`。同时安装本项目原创的
+  `lib/playkit_touch/{gestures,adapter,hud}.lua`。Linux 产物不含这些触控模块、标记或配置。补丁
   锚点缺失、重复或部分应用时同样明确失败，详见
   [windows-touch.md](windows-touch.md)。
 - 除这些补丁外，本项目只通过 `input.conf` 的 `#!` 菜单注释、
@@ -118,6 +123,5 @@ PowerShell、Python 或其他外部解释器；AB 并轨只使用 mpv 的
 1. 新脚本放 `scripts/local/`，文件名即 mpv 脚本名。
 2. 不使用基线中许可证不明的代码；如需参考，只参考公开 API 用法并重写。
 3. 构建时脚本被复制到包内 `portable_config/scripts/` 根目录，由 mpv 自动加载。
-4. 不要手工添加或修改 `scripts/uosc/`；uosc 由构建系统从上游获取，仅由
-   `build/patch_uosc.py` 在构建阶段应用上述补丁。
+4. 不要手工添加或修改 `scripts/uosc/`。构建系统从上游获取 uosc 并依次应用上述补丁。
 5. 新增脚本后运行 `python -m build.verify`，确认没有落入禁用路径。

@@ -6,10 +6,12 @@
 -- ffmpeg from PATH only when necessary.  Every subprocess receives a structured
 -- argument list; no shell command is assembled from strings.
 --
--- Loading the script only reads options and registers bindings.  Directories,
+-- Loading reads options and UI strings and registers bindings.  Directories,
 -- screenshots and queue records are created on demand, never at load time.
 
 local mp = require "mp"
+local ui = dofile(mp.command_native({ "expand-path", "~~/playkit/i18n.lua" }))
+local t = ui.module("local")
 local msg = require "mp.msg"
 local utils = require "mp.utils"
 local mp_options = require "mp.options"
@@ -105,7 +107,7 @@ end
 
 local function build_filename(prefix, format, label, stamp, index)
 	local extension = normalize_format(format)
-	if not extension then return nil, "截图格式必须是 png、jpg 或 webp" end
+	if not extension then return nil, t("shot_format") end
 	local stamp_text = tostring(stamp or "")
 	if stamp_text == "" then stamp_text = os.date("%Y%m%d-%H%M%S") end
 	local parts = {
@@ -116,7 +118,7 @@ local function build_filename(prefix, format, label, stamp, index)
 	if index ~= nil then
 		local number = tonumber(index)
 		if number == nil or number < 1 or number ~= math.floor(number) then
-			return nil, "截图序号必须是正整数"
+			return nil, t("shot_index")
 		end
 		parts[#parts + 1] = string.format("%03d", number)
 	end
@@ -129,14 +131,14 @@ end
 -- validate_region() can report the exact reason to the user.
 local function parse_region(args)
 	if type(args) ~= "table" then
-		return nil, "截图区域参数无效"
+		return nil, t("region_args")
 	end
 	local x, y, w, h
 	if #args == 4 then
 		x, y, w, h = parse_integer(args[1]), parse_integer(args[2]),
 			parse_integer(args[3]), parse_integer(args[4])
 		if x == nil or y == nil or w == nil or h == nil then
-			return nil, "截图区域必须是整数 x y w h"
+			return nil, t("region_integers")
 		end
 	elseif #args == 1 then
 		local text = trim(args[1])
@@ -154,32 +156,32 @@ local function parse_region(args)
 			end
 		end
 		if x == nil then
-			return nil, "无法解析截图区域，请使用 x:y:w:h 或 WxH+X+Y"
+			return nil, t("region_syntax")
 		end
 	else
-		return nil, "截图区域需要 4 个整数或 x:y:w:h"
+		return nil, t("region_count")
 	end
 	return { x = x, y = y, w = w, h = h }
 end
 
 local function validate_region(region, width, height)
 	if type(region) ~= "table" then
-		return false, "截图区域无效"
+		return false, t("region_invalid")
 	end
 	local x, y, w, h = region.x, region.y, region.w, region.h
 	for _, value in ipairs({ x, y, w, h }) do
 		if type(value) ~= "number" or value ~= math.floor(value) then
-			return false, "截图区域必须是整数"
+			return false, t("region_integer")
 		end
 	end
 	if x < 0 or y < 0 or w <= 0 or h <= 0 then
-		return false, "截图区域起点不能为负，宽高必须大于 0"
+		return false, t("region_negative")
 	end
 	if type(width) ~= "number" or type(height) ~= "number" or width <= 0 or height <= 0 then
-		return false, "当前视频尺寸无效"
+		return false, t("region_no_size")
 	end
 	if x + w > width or y + h > height then
-		return false, string.format("截图区域超出视频范围（视频 %dx%d）", width, height)
+		return false, t("region_bounds", width, height)
 	end
 	return true
 end
@@ -253,12 +255,12 @@ local function compute_burst_times(start, interval, count)
 	start = tonumber(start)
 	interval = tonumber(interval)
 	count = tonumber(count)
-	if start == nil then return nil, "播放位置无效" end
+	if start == nil then return nil, t("burst_position") end
 	if interval == nil or interval <= 0 or interval > 3600 then
-		return nil, "连拍间隔必须大于 0 且不超过 3600 秒"
+		return nil, t("burst_interval")
 	end
 	if count == nil or count ~= math.floor(count) or count < 1 or count > 1000 then
-		return nil, "连拍数量必须在 1 到 1000 之间"
+		return nil, t("burst_range")
 	end
 	local times = {}
 	for index = 1, count do
@@ -285,7 +287,7 @@ local function parse_burst_args(args, defaults)
 	end
 	if type(args) == "table" and args[index] ~= nil then
 		local count = parse_integer(args[index])
-		if count == nil then return nil, "连拍数量必须是整数" end
+		if count == nil then return nil, t("burst_integer") end
 		result.count = count
 		index = index + 1
 	end
@@ -296,7 +298,7 @@ local function parse_burst_args(args, defaults)
 			index = index + 1
 		else
 			local mode = normalize_mode(args[index])
-			if mode == nil then return nil, "连拍间隔必须是数字" end
+			if mode == nil then return nil, t("burst_number") end
 			result.mode = mode
 			index = index + 1
 		end
@@ -304,17 +306,17 @@ local function parse_burst_args(args, defaults)
 	if type(args) == "table" and args[index] ~= nil then
 		local mode = normalize_mode(args[index])
 		if mode == nil then
-			return nil, "连拍模式必须是 video、subtitles 或 window"
+			return nil, t("burst_mode")
 		end
 		result.mode = mode
 		index = index + 1
 	end
 	if type(args) == "table" and args[index] ~= nil then
-		return nil, "连拍参数过多"
+		return nil, t("burst_args")
 	end
-	if result.count < 1 then return nil, "连拍数量必须大于 0" end
+	if result.count < 1 then return nil, t("burst_positive") end
 	if result.interval <= 0 or result.interval > 3600 then
-		return nil, "连拍间隔必须大于 0 且不超过 3600 秒"
+		return nil, t("burst_interval")
 	end
 	return result
 end
@@ -323,10 +325,10 @@ end
 -- most recent burst.  Entries without a burst id are treated as one group.
 local function latest_burst(entries)
 	if type(entries) ~= "table" or #entries == 0 then
-		return nil, "没有可用的连拍记录"
+		return nil, t("burst_empty")
 	end
 	local last = entries[#entries]
-	if type(last) ~= "table" then return nil, "连拍记录格式无效" end
+	if type(last) ~= "table" then return nil, t("burst_record") end
 	local burst_id = last.burst
 	local files = {}
 	for index = #entries, 1, -1 do
@@ -338,7 +340,7 @@ local function latest_burst(entries)
 		end
 	end
 	if #files < 2 then
-		return nil, "最近的连拍不足以拼接（至少需要两张）"
+		return nil, t("burst_short")
 	end
 	return files
 end
@@ -396,11 +398,11 @@ end
 
 local function validate_inputs(inputs)
 	if type(inputs) ~= "table" or #inputs < 2 then
-		return nil, "拼接至少需要两张图片"
+		return nil, t("stitch_count")
 	end
 	for index = 1, #inputs do
 		if type(inputs[index]) ~= "string" or inputs[index] == "" then
-			return nil, "拼接图片路径无效"
+			return nil, t("stitch_path")
 		end
 	end
 	return true
@@ -586,19 +588,19 @@ end
 local MPV_CODECS = { png = "png", jpg = "mjpeg", webp = "libwebp" }
 
 local function build_mpv_stitch_args(job)
-	if type(job) ~= "table" then return nil, "拼接参数无效" end
+	if type(job) ~= "table" then return nil, t("stitch_args") end
 	if type(job.mpv) ~= "string" or job.mpv == "" then
-		return nil, "未指定 mpv 可执行文件"
+		return nil, t("stitch_mpv")
 	end
 	if type(job.output) ~= "string" or job.output == "" then
-		return nil, "未指定拼接输出文件"
+		return nil, t("stitch_output")
 	end
 	local ok, err = validate_inputs(job.inputs)
 	if not ok then return nil, err end
 	local direction = normalize_direction(job.direction)
-	if not direction then return nil, "拼接方向必须是 hstack 或 vstack" end
+	if not direction then return nil, t("stitch_direction") end
 	local format = normalize_format(job.format)
-	if not format then return nil, "拼接格式必须是 png、jpg 或 webp" end
+	if not format then return nil, t("stitch_format") end
 
 	local specs = stitch_scale_specs(job.sizes, direction)
 	local chains = {}
@@ -647,19 +649,19 @@ local function build_mpv_stitch_args(job)
 end
 
 local function build_ffmpeg_stitch_args(job)
-	if type(job) ~= "table" then return nil, "拼接参数无效" end
+	if type(job) ~= "table" then return nil, t("stitch_args") end
 	if type(job.ffmpeg) ~= "string" or job.ffmpeg == "" then
-		return nil, "未指定 ffmpeg 可执行文件"
+		return nil, t("stitch_ffmpeg")
 	end
 	if type(job.output) ~= "string" or job.output == "" then
-		return nil, "未指定拼接输出文件"
+		return nil, t("stitch_output")
 	end
 	local ok, err = validate_inputs(job.inputs)
 	if not ok then return nil, err end
 	local direction = normalize_direction(job.direction)
-	if not direction then return nil, "拼接方向必须是 hstack 或 vstack" end
+	if not direction then return nil, t("stitch_direction") end
 	local format = normalize_format(job.format)
-	if not format then return nil, "拼接格式必须是 png、jpg 或 webp" end
+	if not format then return nil, t("stitch_format") end
 
 	local specs = stitch_scale_specs(job.sizes, direction)
 	local chains = {}
@@ -785,7 +787,7 @@ local function output_dir()
 	local config_root = expand_path("~~")
 	local user_root = user_layer_dir()
 	if config_root ~= "" and is_inside(dir, config_root) and not is_inside(dir, user_root) then
-		return nil, "截图目录不能位于播放器配置目录内（user/ 除外）"
+		return nil, t("shot_directory")
 	end
 	return dir
 end
@@ -897,6 +899,10 @@ local function read_queue_entries()
 	return entries
 end
 
+-- Cancellation is control flow. Never compare it to a translated message or
+-- confuse a path / diagnostic string with a cancellation.
+local CANCELLED, FILE_CHANGED = {}, {}
+
 --- Write one screenshot and call callback(ok, path_or_error).
 -- When a region is supplied, video-crop is set before the capture and restored
 -- after the image file actually appears on disk.  screenshot-to-file is
@@ -904,17 +910,17 @@ end
 -- completion signal available to a Lua script.
 local function issue_capture(job, callback)
 	if active_capture ~= nil then
-		callback(false, "另一个截图操作尚未完成")
+		callback(false, t("shot_busy"))
 		return false
 	end
 	local format = normalize_format(job.format or settings.format)
 	if not format then
-		callback(false, "截图格式必须是 png、jpg 或 webp")
+		callback(false, t("shot_format"))
 		return false
 	end
 	local mode = normalize_mode(job.mode or settings.default_mode)
 	if not mode then
-		callback(false, "截图模式必须是 video、subtitles 或 window")
+		callback(false, t("shot_mode"))
 		return false
 	end
 	local dir, dir_err = output_dir()
@@ -923,7 +929,7 @@ local function issue_capture(job, callback)
 		return false
 	end
 	if not ensure_dir(dir) then
-		callback(false, "无法创建截图目录：" .. dir)
+		callback(false, t("shot_mkdir", dir))
 		return false
 	end
 
@@ -937,7 +943,7 @@ local function issue_capture(job, callback)
 	end
 	local path = unique_output_path(dir, name)
 	if not path then
-		callback(false, "无法生成唯一的截图文件名")
+		callback(false, t("shot_unique"))
 		return false
 	end
 
@@ -956,7 +962,7 @@ local function issue_capture(job, callback)
 		if not invoked or not applied then
 			local detail = apply_err
 			if not invoked then detail = applied end
-			callback(false, "无法应用截图区域：" .. tostring(detail or "未知错误"))
+			callback(false, t("shot_crop", tostring(detail or t("unknown_error"))))
 			return false
 		end
 	end
@@ -991,7 +997,7 @@ local function issue_capture(job, callback)
 	end
 
 	context.cancel = function(reason)
-		finish(false, reason or "已取消")
+		finish(false, reason or CANCELLED)
 	end
 
 	local function schedule(delay, fn)
@@ -1013,7 +1019,7 @@ local function issue_capture(job, callback)
 			return
 		end
 		if mp.get_time() >= deadline then
-			finish(false, "等待截图文件超时：" .. path)
+			finish(false, t("shot_timeout", path))
 			return
 		end
 		schedule(0.05, function()
@@ -1027,11 +1033,11 @@ local function issue_capture(job, callback)
 			"screenshot-to-file", path, mode,
 		})
 		if not invoked then
-			finish(false, "截图命令失败：" .. tostring(result))
+			finish(false, t("shot_command", tostring(result)))
 			return
 		end
 		if result == nil and command_error ~= nil then
-			finish(false, "截图命令失败：" .. tostring(command_error))
+			finish(false, t("shot_command", tostring(command_error)))
 			return
 		end
 		local timeout = math.max(1, math.min(120, number_or(settings.file_timeout, 10)))
@@ -1070,7 +1076,7 @@ local function issue_capture(job, callback)
 	end
 	local started, start_err = pcall(start_capture)
 	if not started then
-		finish(false, "无法启动截图：" .. tostring(start_err))
+		finish(false, t("shot_start", tostring(start_err)))
 		return false
 	end
 	return true
@@ -1079,21 +1085,21 @@ end
 local function capture(mode, region)
 	return issue_capture({ mode = mode, region = region }, function(ok, detail)
 		if ok then
-			osd("已保存截图：" .. detail, 3000)
-		elseif detail == "已取消" then
-			osd("已取消截图", 2000)
-		elseif detail == "文件已切换" then
-			osd("文件已切换，截图已取消", 2500)
+			osd(t("shot_saved", detail), 3000)
+		elseif detail == CANCELLED then
+			osd(t("shot_cancel"), 2000)
+		elseif detail == FILE_CHANGED then
+			osd(t("shot_switched"), 2500)
 		else
 			msg.error("screenshot_tools: " .. tostring(detail))
-			osd("截图失败：" .. tostring(detail), 5000)
+			osd(t("shot_error", tostring(detail)), 5000)
 		end
 	end)
 end
 
 local function cancel_active_capture(reason)
 	if active_capture ~= nil then
-		active_capture.cancel(reason or "已取消")
+		active_capture.cancel(reason or CANCELLED)
 		return true
 	end
 	return false
@@ -1109,7 +1115,7 @@ local function stop_burst(message, duration)
 		pcall(timer.kill, timer)
 	end
 	burst.timers = {}
-	cancel_active_capture("已取消连拍")
+	cancel_active_capture(CANCELLED)
 	if burst.paused and burst.original_time ~= nil then
 		pcall(mp.commandv, "seek", burst.original_time, "absolute", "exact")
 	end
@@ -1119,7 +1125,7 @@ end
 
 local function handler_burst(args)
 	if state.burst ~= nil then
-		osd("连拍正在进行中", 3000)
+		osd(t("burst_busy"), 3000)
 		return
 	end
 	local parsed, parse_err = parse_burst_args(args, {
@@ -1128,7 +1134,7 @@ local function handler_burst(args)
 		mode = settings.burst_mode,
 	})
 	if not parsed then
-		osd("连拍参数无效：" .. tostring(parse_err), 5000)
+		osd(t("burst_invalid", tostring(parse_err)), 5000)
 		return
 	end
 	local max_count = math.max(
@@ -1143,29 +1149,29 @@ local function handler_burst(args)
 	end
 	local start = mp.get_property_number("time-pos")
 	if start == nil then
-		osd("当前没有可截图的视频", 3000)
+		osd(t("burst_video"), 3000)
 		return
 	end
 	local times, times_err = compute_burst_times(
 		start, parsed.interval, parsed.count
 	)
 	if not times then
-		osd("连拍参数无效：" .. tostring(times_err), 5000)
+		osd(t("burst_invalid", tostring(times_err)), 5000)
 		return
 	end
 	local mode = normalize_mode(parsed.mode) or "subtitles"
 	local format = normalize_format(settings.format)
 	if not format then
-		osd("截图格式必须是 png、jpg 或 webp", 4000)
+		osd(t("shot_format"), 4000)
 		return
 	end
 	local dir, dir_err = output_dir()
 	if not dir then
-		osd("连拍失败：" .. tostring(dir_err), 5000)
+		osd(t("burst_error", tostring(dir_err)), 5000)
 		return
 	end
 	if not ensure_dir(dir) then
-		osd("连拍失败：无法创建截图目录：" .. dir, 5000)
+		osd(t("burst_error", t("shot_mkdir", dir)), 5000)
 		return
 	end
 
@@ -1199,9 +1205,7 @@ local function handler_burst(args)
 		if state.burst ~= burst then return end
 		local failures = burst.failures
 		local done = burst.done
-		stop_burst(string.format(
-			"连拍完成：成功 %d 张，失败 %d 张", done - failures, failures
-		), 5000)
+		stop_burst(t("burst_done", done - failures, failures), 5000)
 	end
 
 	local next_frame
@@ -1230,7 +1234,7 @@ local function handler_burst(args)
 			end
 			burst.done = burst.done + 1
 			if burst.mode ~= "window" then
-				osd(string.format("连拍 %d/%d", burst.done, burst.count), 800)
+				osd(t("burst_progress", burst.done, burst.count), 800)
 			end
 			schedule(0, next_frame)
 		end)
@@ -1242,9 +1246,7 @@ local function handler_burst(args)
 
 	local function stop_early(reason)
 		if state.burst ~= burst then return end
-		stop_burst(string.format(
-			"连拍提前结束：%s（成功 %d 张）", reason, burst.done - burst.failures
-		), 5000)
+		stop_burst(t("burst_early", reason, burst.done - burst.failures), 5000)
 	end
 
 	-- Return a reason when playback can no longer reach the scheduled time.
@@ -1252,13 +1254,13 @@ local function handler_burst(args)
 	-- stops advancing.
 	local function playback_problem()
 		if mp.get_property_bool("eof-reached", false) then
-			return "视频已播放完毕"
+			return t("burst_eof")
 		end
 		if mp.get_property_number("time-pos") == nil then
-			return "视频已结束"
+			return t("burst_end")
 		end
 		if (mp.get_property_bool("pause") == true) ~= burst.paused then
-			return "播放状态已改变"
+			return t("burst_state")
 		end
 		return nil
 	end
@@ -1270,7 +1272,7 @@ local function handler_burst(args)
 			if burst.cancelled then return end
 			local current = mp.get_property_number("time-pos")
 			if current == nil then
-				stop_early("视频已结束")
+				stop_early(t("burst_end"))
 				return
 			end
 			local seeking = mp.get_property_bool("seeking")
@@ -1345,17 +1347,22 @@ end
 local function finish_stitch(path)
 	local info = utils.file_info(path)
 	if info and info.is_file and (info.size == nil or info.size > 0) then
-		osd("已拼接图片：" .. path, 4000)
+		osd(t("stitch_saved", path), 4000)
 		return true
 	end
 	return false
 end
 
 local function fail_stitch(detail)
-	local text = tostring(detail or "未知错误")
-	if #text > 600 then text = text:sub(1, 600) .. "…" end
+	local text = tostring(detail or t("unknown_error"))
 	msg.error("screenshot_tools: stitch failed: " .. text)
-	osd("拼接失败：" .. text, 6000)
+	-- Keep the full diagnostic in the log, and clip at a UTF-8 boundary on screen.
+	if #text > 600 then
+		local n = 600
+		while n > 0 and text:byte(n + 1) >= 128 and text:byte(n + 1) < 192 do n = n - 1 end
+		text = text:sub(1, n) .. "…"
+	end
+	osd(t("stitch_error", text), 6000)
 end
 
 --- Run a subprocess asynchronously with a hard timeout.
@@ -1382,14 +1389,14 @@ local function run_subprocess_async(tool, args, timeout, callback)
 		if context.handle ~= nil then
 			pcall(mp.abort_async_command, context.handle)
 		end
-		finish(false, reason or "已取消", true)
+		finish(false, reason or CANCELLED, true)
 	end
 
 	context.timer = mp.add_timeout(timeout, function()
 		if context.handle ~= nil then
 			pcall(mp.abort_async_command, context.handle)
 		end
-		finish(false, tool .. " 超时", false)
+		finish(false, t("tool_timeout", tool), false)
 	end)
 	state.stitch = context
 
@@ -1401,7 +1408,7 @@ local function run_subprocess_async(tool, args, timeout, callback)
 		capture_stderr = true,
 	}, function(success, result, error)
 		if not success then
-			finish(false, "无法启动 " .. tool, false)
+			finish(false, t("tool_start", tool), false)
 			return
 		end
 		if type(result) ~= "table" or result.status ~= 0 then
@@ -1409,13 +1416,13 @@ local function run_subprocess_async(tool, args, timeout, callback)
 			if type(result) == "table" then
 				detail = result.stderr or result.error or detail
 			end
-			finish(false, detail or (tool .. " 返回非零状态"), false)
+			finish(false, detail or t("tool_exit", tool), false)
 			return
 		end
 		finish(true, "ok", false)
 	end)
 	if not ok or handle == nil then
-		finish(false, "无法启动 " .. tool, false)
+		finish(false, t("tool_start", tool), false)
 		return
 	end
 	context.handle = handle
@@ -1476,9 +1483,9 @@ local function start_stitch(job)
 	local function try_ffmpeg(previous_error)
 		local ffmpeg = ffmpeg_executable()
 		if not ffmpeg then
-			local detail = "未找到随包 mpv，且 PATH 中没有可用的 ffmpeg"
+			local detail = t("stitch_missing")
 			if previous_error ~= nil and previous_error ~= "" then
-				detail = detail .. "（mpv: " .. tostring(previous_error) .. "）"
+				detail = detail .. " (mpv: " .. tostring(previous_error) .. ")"
 			end
 			fail_stitch(detail)
 			return
@@ -1496,14 +1503,14 @@ local function start_stitch(job)
 			fail_stitch(args_err)
 			return
 		end
-		osd("正在使用 ffmpeg 拼接…", 1500)
+		osd(t("stitch_fallback"), 1500)
 		run_subprocess_async("ffmpeg", args, timeout, function(ok, detail, cancelled)
 			if cancelled then
-				osd("已取消拼接", 2000)
+				osd(t("stitch_cancel"), 2000)
 			elseif ok and finish_stitch(job.output) then
 				-- finish_stitch already reported success.
 			elseif ok then
-				fail_stitch("ffmpeg 未生成输出文件：" .. job.output)
+				fail_stitch(t("stitch_no_file", job.output))
 			else
 				fail_stitch("ffmpeg: " .. tostring(detail))
 			end
@@ -1528,14 +1535,14 @@ local function start_stitch(job)
 		try_ffmpeg(args_err)
 		return
 	end
-	osd("正在拼接图片…", 1500)
+	osd(t("stitch_progress"), 1500)
 	run_subprocess_async("mpv", args, timeout, function(ok, detail, cancelled)
 		if cancelled then
-			osd("已取消拼接", 2000)
+			osd(t("stitch_cancel"), 2000)
 		elseif ok and finish_stitch(job.output) then
 			-- finish_stitch already reported success.
 		elseif ok then
-			try_ffmpeg("未生成输出文件")
+			try_ffmpeg(t("stitch_no_output"))
 		else
 			try_ffmpeg(detail)
 		end
@@ -1551,7 +1558,7 @@ end
 
 local function handler_stitch(args)
 	if state.stitch ~= nil then
-		osd("拼接正在进行中", 3000)
+		osd(t("stitch_busy"), 3000)
 		return
 	end
 	local direction = normalize_direction(settings.stitch_direction) or "hstack"
@@ -1567,7 +1574,7 @@ local function handler_stitch(args)
 	for position = index, #args do
 		local path = resolve_input_path(args[position])
 		if not path then
-			osd("找不到待拼接图片：" .. tostring(args[position]), 5000)
+			osd(t("stitch_input", tostring(args[position])), 5000)
 			return
 		end
 		inputs[#inputs + 1] = path
@@ -1575,45 +1582,45 @@ local function handler_stitch(args)
 	if #inputs == 0 then
 		local files, queue_err = latest_burst(read_queue_entries())
 		if not files then
-			osd("无法拼接：" .. tostring(queue_err), 5000)
+			osd(t("stitch_queue", tostring(queue_err)), 5000)
 			return
 		end
 		for _, path in ipairs(files) do
 			if not resolve_input_path(path) then
-				osd("找不到待拼接图片：" .. tostring(path), 5000)
+				osd(t("stitch_input", tostring(path)), 5000)
 				return
 			end
 		end
 		inputs = files
 	end
 	if #inputs < 2 then
-		osd("拼接至少需要两张图片", 4000)
+		osd(t("stitch_count"), 4000)
 		return
 	end
 	local format = normalize_format(settings.format)
 	if not format then
-		osd("截图格式必须是 png、jpg 或 webp", 4000)
+		osd(t("shot_format"), 4000)
 		return
 	end
 	local dir, dir_err = output_dir()
 	if not dir then
-		osd("拼接失败：" .. tostring(dir_err), 5000)
+		osd(t("stitch_error", tostring(dir_err)), 5000)
 		return
 	end
 	if not ensure_dir(dir) then
-		osd("拼接失败：无法创建输出目录：" .. dir, 5000)
+		osd(t("stitch_error", t("stitch_mkdir", dir)), 5000)
 		return
 	end
 	local name, name_err = build_filename(
 		settings.filename_prefix, format, "stitch", os.date("%Y%m%d-%H%M%S")
 	)
 	if not name then
-		osd("拼接失败：" .. tostring(name_err), 5000)
+		osd(t("stitch_error", tostring(name_err)), 5000)
 		return
 	end
 	local output = unique_output_path(dir, name)
 	if not output then
-		osd("拼接失败：无法生成唯一的输出文件名", 5000)
+		osd(t("stitch_error", t("stitch_unique")), 5000)
 		return
 	end
 	-- Probe the headers so mixed-size inputs can be scaled to a common edge
@@ -1642,7 +1649,7 @@ end
 local function handler_capture(args)
 	local mode = normalize_mode(args[1] or settings.default_mode)
 	if not mode then
-		osd("截图模式必须是 video、subtitles 或 window", 4000)
+		osd(t("shot_mode"), 4000)
 		return
 	end
 	local region = nil
@@ -1652,7 +1659,7 @@ local function handler_capture(args)
 		local region_err
 		region, region_err = parse_region(rest)
 		if not region then
-			osd("截图区域无效：" .. tostring(region_err), 5000)
+			osd(t("region_error", tostring(region_err)), 5000)
 			return
 		end
 	end
@@ -1662,17 +1669,17 @@ end
 local function prompt_region(mode)
 	local ok, input = pcall(require, "mp.input")
 	if not ok or type(input) ~= "table" or type(input.get) ~= "function" then
-		osd("请先配置截图区域（region=x:y:w:h）或传入坐标", 5000)
+		osd(t("region_setup"), 5000)
 		return
 	end
 	input.get({
-		prompt = "截图区域 (x:y:w:h)：",
+		prompt = t("region_prompt"),
 		default = trim(settings.region),
 		submit = function(text)
 			if text == nil or trim(text) == "" then return end
 			local region, region_err = parse_region({ text })
 			if not region then
-				osd("截图区域无效：" .. tostring(region_err), 5000)
+				osd(t("region_error", tostring(region_err)), 5000)
 				return
 			end
 			capture(mode, region)
@@ -1700,7 +1707,7 @@ local function handler_region(args)
 		end
 		local region, region_err = parse_region({ configured })
 		if not region then
-			osd("截图区域无效：" .. tostring(region_err), 5000)
+			osd(t("region_error", tostring(region_err)), 5000)
 			return
 		end
 		capture(mode, region)
@@ -1708,7 +1715,7 @@ local function handler_region(args)
 	end
 	local region, region_err = parse_region(rest)
 	if not region then
-		osd("截图区域无效：" .. tostring(region_err), 5000)
+		osd(t("region_error", tostring(region_err)), 5000)
 		return
 	end
 	capture(mode, region)
@@ -1729,17 +1736,17 @@ end
 local function handler_cancel()
 	local cancelled = false
 	if state.burst ~= nil then
-		cancelled = stop_burst("已取消连拍", 2000) or cancelled
+		cancelled = stop_burst(t("burst_cancel"), 2000) or cancelled
 	end
 	if state.stitch ~= nil then
-		state.stitch.cancel("已取消拼接")
+		state.stitch.cancel(CANCELLED)
 		cancelled = true
 	end
-	if cancel_active_capture("已取消") then
+	if cancel_active_capture(CANCELLED) then
 		cancelled = true
 	end
 	if not cancelled then
-		osd("没有正在进行的截图任务", 2000)
+		osd(t("shot_idle"), 2000)
 	end
 end
 
@@ -1818,10 +1825,10 @@ end
 -- user's crop and stop any burst that would otherwise run on the next file.
 mp.register_event("end-file", function()
 	if state.burst ~= nil then
-		stop_burst("文件已切换，连拍已停止", 3000)
+		stop_burst(t("burst_switched"), 3000)
 	end
 	if active_capture ~= nil then
-		active_capture.cancel("文件已切换")
+		active_capture.cancel(FILE_CHANGED)
 	end
 end)
 

@@ -47,8 +47,8 @@ Ani4Kv2/AniSD 和 QCOM 仍然排除。
 
 | 基线内容 | 处理 |
 | --- | --- |
-| 基线中未修改的 uosc 文件 | 改为构建时从上游下载当前 Release（Linux 仅 `main.lua` 应用自动 UI 缩放补丁；Windows 另含触控补丁与原创 `lib/playkit_touch/` 模块） |
-| 基线中修改过的 uosc | 不导入；本项目只通过配置层、构建期 `main.lua` 补丁、Windows 触控补丁和缩略图消息协议定制 |
+| 基线中未修改的 uosc 文件 | 构建时下载上游 Release，应用自动 UI 缩放和[界面语言补丁](i18n.md)。Windows 另含触控补丁与原创 `lib/playkit_touch/` 模块 |
+| 基线中修改过的 uosc | 不导入。项目的构建期补丁、配置和缩略图协议见 [Lua 处置记录](lua-disposition.md) |
 | 9 个未解决 Lua | 全部由原创实现或官方上游替代：`idle-brand`、`input_plus`、`save_global_props`、`thumbfast` 重写；`lang` 使用 uosc 官方 `intl.lua`。`input_plus` 现已覆盖基线的按键检测、信息面板、导入、设备/轨道/章节工具、播放列表、速度与 AB 并轨等 P0–P2 功能，但不复制基线代码，也不调用 PowerShell |
 | shader | 只导入真正上游、固定 commit 且代码与模型/数据许可证均可证明的 GLSL：Anime4K、ACNet/ARNet、ArtCNN、CuNNy、AiUpscale、NNEDI3/RAVU、CfL、JointBilateral、PixelClipper、AN3223 nlmeans/guided/hdeband、Adaptive sharpen、FSRCNNX。Ani4Kv2/AniSD（CC BY-NC）、AnimeJaNai（CC BY-NC-SA）、k7/QCOM/ESPCN/LUT/Shadertoy 和无法追溯的 hooke007 派生 port 不导入；逐文件处置见 [shader-license-audit.md](shader-license-audit.md) |
 | VapourSynth / AI 组件 | 不导入 |

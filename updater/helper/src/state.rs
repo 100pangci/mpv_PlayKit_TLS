@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::config::{managed_kind, ConfigKind};
+use crate::i18n::text as tr;
 use crate::util::{
     ensure_dir, hex, io_context, is_sha256, read_json, sha256_file, utc_now_iso, write_json,
     Failure, Result,
@@ -58,13 +59,13 @@ impl State {
         }
         let state: Self = read_json(&path).map_err(|error| {
             Failure::failed(
-                "读取安装状态失败。",
+                "error.install_read",
                 format!("{}: {}", path.display(), error.detail),
             )
         })?;
         if state.schema != STATE_SCHEMA {
             return Err(Failure::blocked(
-                "安装状态版本不受支持，请重新安装 PlayKit。",
+                "error.install_schema",
                 format!("{}: schema {}", path.display(), state.schema),
             ));
         }
@@ -340,27 +341,27 @@ pub fn read_snapshot(path: &Path) -> Result<Option<String>> {
 pub fn verify_state(portable: &Path) -> Result<Vec<String>> {
     let Some(state) = State::load(portable)? else {
         return Err(Failure::failed(
-            "安装状态缺失。",
+            "error.install_missing",
             format!("{}", state_path(portable).display()),
         ));
     };
     let mut warnings = Vec::new();
     for (relative, expected) in &state.official {
         if managed_kind(relative).is_none() {
-            warnings.push(format!("状态中记录了非托管配置：{relative}"));
+            warnings.push(tr("warning.unmanaged", &[relative]));
             continue;
         }
         let path = official_dir(portable).join(relative);
         if !path.is_file() {
             return Err(Failure::failed(
-                "官方配置基线缺失。",
+                "error.official_missing",
                 format!("{}", path.display()),
             ));
         }
         let actual = sha256_file(&path)?;
         if !actual.eq_ignore_ascii_case(expected) {
             return Err(Failure::failed(
-                "官方配置基线校验失败。",
+                "error.official_hash",
                 format!("{relative}: {actual} != {expected}"),
             ));
         }
@@ -368,7 +369,7 @@ pub fn verify_state(portable: &Path) -> Result<Vec<String>> {
     for (relative, expected) in &state.generated {
         if !is_sha256(expected) {
             return Err(Failure::failed(
-                "安装状态中的哈希无效。",
+                "error.state_hash",
                 format!("{relative}: {expected}"),
             ));
         }
@@ -376,10 +377,10 @@ pub fn verify_state(portable: &Path) -> Result<Vec<String>> {
         if path.is_file() {
             let actual = sha256_file(&path)?;
             if !actual.eq_ignore_ascii_case(expected) {
-                warnings.push(format!("上次生成的配置副本已变化：{relative}"));
+                warnings.push(tr("warning.snapshot_change", &[relative]));
             }
         } else {
-            warnings.push(format!("上次生成的配置副本缺失：{relative}"));
+            warnings.push(tr("warning.snapshot_missing", &[relative]));
         }
     }
     for relative in &state.patches {
@@ -392,7 +393,7 @@ pub fn verify_state(portable: &Path) -> Result<Vec<String>> {
             && !manual_v2.is_file()
             && !automatic_v2.is_file()
         {
-            warnings.push(format!("patch 文件缺失：{relative}"));
+            warnings.push(tr("warning.patch_missing", &[relative]));
         }
     }
     Ok(warnings)
@@ -419,7 +420,7 @@ pub fn new_package_state(version: &str, platform: &str) -> State {
 
 pub fn kind_for(relative: &str) -> Result<ConfigKind> {
     managed_kind(relative)
-        .ok_or_else(|| Failure::blocked("不是可管理的配置文件。", relative.to_string()))
+        .ok_or_else(|| Failure::blocked("error.config_unmanaged", relative.to_string()))
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ pub mod archive;
 pub mod cli;
 pub mod config;
 pub mod download;
+pub mod i18n;
 pub mod manifest;
 pub mod patch;
 pub mod state;
