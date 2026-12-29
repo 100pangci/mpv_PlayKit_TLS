@@ -135,13 +135,85 @@ function Get-PlayKitText([string]$Key, [switch]$Required) {
     return $message
 }
 
+# WScript.Shell can reject a TargetPath outside the current ANSI code page.
+# Use the wide shell link interface for both creating and inspecting links.
+function Initialize-PlayKitShortcut {
+    if ('PlayKit.Shortcut' -as [type]) { return }
+    Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+namespace PlayKit {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLink {}
+
+    // Vtable order from ShObjIdl_core.h, including unused methods.
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, IntPtr data, uint flags);
+        void GetIDList(out IntPtr id);
+        void SetIDList(IntPtr id);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int size);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder dir, int size);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int size);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+        void GetHotkey(out ushort value);
+        void SetHotkey(ushort value);
+        void GetShowCmd(out int value);
+        void SetShowCmd(int value);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder icon, int size, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string icon, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+    }
+
+    public class Shortcut {
+        public string TargetPath, Arguments, WorkingDirectory, Description;
+        public static void Save(string path, string target, string args, string dir, string icon, string text) {
+            var link = (IShellLinkW)new ShellLink();
+            try {
+                link.SetPath(target);
+                link.SetArguments(args);
+                link.SetWorkingDirectory(dir);
+                link.SetIconLocation(icon, 0);
+                link.SetDescription(text);
+                ((IPersistFile)link).Save(path, true);
+            } finally { Marshal.ReleaseComObject(link); }
+        }
+        public static Shortcut Read(string path) {
+            var link = (IShellLinkW)new ShellLink();
+            try {
+                ((IPersistFile)link).Load(path, 0);
+                var data = new Shortcut();
+                var buffer = new StringBuilder(32768);
+                link.GetPath(buffer, buffer.Capacity, IntPtr.Zero, 0);
+                data.TargetPath = buffer.ToString();
+                link.GetArguments(buffer.Clear(), buffer.Capacity);
+                data.Arguments = buffer.ToString();
+                link.GetWorkingDirectory(buffer.Clear(), buffer.Capacity);
+                data.WorkingDirectory = buffer.ToString();
+                link.GetDescription(buffer.Clear(), buffer.Capacity);
+                data.Description = buffer.ToString();
+                return data;
+            } finally { Marshal.ReleaseComObject(link); }
+        }
+    }
+}
+'@
+}
+
 # Check the command before replacing or deleting a localized shortcut. A file
 # with the same display name might belong to the user.
 function Test-PlayKitShortcut([string]$Path, [string]$Root) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
-    $shell = New-Object -ComObject WScript.Shell
+    Initialize-PlayKitShortcut
     try {
-        $link = $shell.CreateShortcut($Path)
+        $link = [PlayKit.Shortcut]::Read($Path)
         if ([IO.Path]::GetFileName($Path) -eq 'mpv PlayKit.lnk') {
             return ($link.TargetPath -eq (Join-Path $Root 'mpv.exe') -and -not $link.Arguments)
         }
@@ -149,7 +221,6 @@ function Test-PlayKitShortcut([string]$Path, [string]$Root) {
         return ([IO.Path]::GetFileName($link.TargetPath) -eq 'powershell.exe' -and
             $link.Arguments -eq "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`"")
     } catch { return $false }
-    finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
 }
 
 if ($MissingPlayer) {

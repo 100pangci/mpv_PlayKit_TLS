@@ -204,18 +204,8 @@ function New-Shortcut {
         [string]$Description = ''
     )
     if ((Test-Path -LiteralPath $Path) -and -not (Test-PlayKitShortcut $Path $WorkingDirectory)) { return }
-    $shell = New-Object -ComObject WScript.Shell
-    try {
-        $shortcut = $shell.CreateShortcut($Path)
-        $shortcut.TargetPath = $TargetPath
-        if ($Arguments) { $shortcut.Arguments = $Arguments }
-        if ($WorkingDirectory) { $shortcut.WorkingDirectory = $WorkingDirectory }
-        if ($IconLocation) { $shortcut.IconLocation = $IconLocation }
-        if ($Description) { $shortcut.Description = $Description }
-        $shortcut.Save()
-    } finally {
-        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
-    }
+    Initialize-PlayKitShortcut
+    [PlayKit.Shortcut]::Save($Path, $TargetPath, $Arguments, $WorkingDirectory, $IconLocation, $Description)
 }
 
 function Set-RegNone {
@@ -466,13 +456,14 @@ function Install-PlayKit {
         $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'mpv PlayKit'
         New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
         New-Shortcut -Path (Join-Path $startMenu 'mpv PlayKit.lnk') -TargetPath $exe `
-            -WorkingDirectory $Target -IconLocation "$icon,0" -Description 'mpv PlayKit'
+            -WorkingDirectory $Target -IconLocation $icon -Description 'mpv PlayKit'
         $uninstallScript = Join-Path $Target 'installer\windows\uninstall.ps1'
         # Link names are fixed, never read from a translated string or a user value.
         $removeLink = $script:UninstallLinks[$script:PlayKitColumn]
-        New-Shortcut -Path (Join-Path $startMenu $removeLink) -TargetPath 'powershell.exe' `
+        $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+        New-Shortcut -Path (Join-Path $startMenu $removeLink) -TargetPath $powershell `
             -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$uninstallScript`"" `
-            -WorkingDirectory $Target -IconLocation "$icon,0" -Description (Get-PlayKitText 'remove_title')
+            -WorkingDirectory $Target -IconLocation $icon -Description (Get-PlayKitText 'remove_title')
         foreach ($name in $script:UninstallLinks) {
             if ($name -ne $removeLink) {
                 $previous = Join-Path $startMenu $name
@@ -486,7 +477,7 @@ function Install-PlayKit {
     if ($DesktopShortcut) {
         $desktop = [Environment]::GetFolderPath('Desktop')
         New-Shortcut -Path (Join-Path $desktop 'mpv PlayKit.lnk') -TargetPath $exe `
-            -WorkingDirectory $Target -IconLocation "$icon,0" -Description 'mpv PlayKit'
+            -WorkingDirectory $Target -IconLocation $icon -Description 'mpv PlayKit'
     }
 
     Write-Log (Get-PlayKitText 'register')
@@ -680,7 +671,7 @@ function Show-Gui {
         & $setInstalling $true
         $status.Text = (Get-PlayKitText 'installing')
         try {
-            # Use an STA runspace for WScript.Shell and retain console logging.
+            # Use an STA runspace for shell links and retain console logging.
             $worker.Runspace = [RunspaceFactory]::CreateRunspace($Host)
             $worker.Runspace.ApartmentState = 'STA'
             $worker.Runspace.Open()

@@ -30,7 +30,7 @@ class InstallerLanguageTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.work = Path(tmp.name).resolve()
         self.source = self.work / "新包 [日本語] & {0} 50%"
-        self.target = self.work / "安装 先 [アプリ] & {0} 75%"
+        self.target = self.work / "安装 先 [アプリ] & {0} 75% 🎬"
         self.windows = self.source / "installer/windows"
         self.windows.mkdir(parents=True)
         self.env = dict(os.environ, PLAYKIT_TEST_ROOT=str(self.work), PLAYKIT_TEST_LANGUAGE="en-US",
@@ -115,13 +115,19 @@ class InstallerLanguageTests(unittest.TestCase):
         link = self.programs / (ROWS["remove_title"][column] + ".lnk")
         self.assertTrue(link.is_file(), list(self.programs.iterdir()))
         self.env["TEST_LINK"] = str(link)
+        self.env["TEST_DESKTOP"] = str(self.desktop)
         data = self.invoke(*PS, "-Command", """
+$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK)
-$link | Select-Object Arguments, Description, WorkingDirectory | ConvertTo-Json -Compress
+$shell = New-Object -ComObject Shell.Application
+$link = $shell.NameSpace([IO.Path]::GetDirectoryName($env:TEST_LINK)).ParseName([IO.Path]::GetFileName($env:TEST_LINK)).GetLink
+$player = $shell.NameSpace($env:TEST_DESKTOP).ParseName('mpv PlayKit.lnk').GetLink
+@{Arguments=$link.Arguments; Description=$link.Description; WorkingDirectory=$link.WorkingDirectory;
+  Player=$player.Path; Directory=$player.WorkingDirectory; Target=[IO.Path]::GetFileName($link.Path)} | ConvertTo-Json -Compress
 """)
         self.assertEqual(json.loads(data), {"Arguments": command, "Description": ROWS["remove_title"][column],
-                                            "WorkingDirectory": str(root)})
+                                            "WorkingDirectory": str(root), "Target": "powershell.exe",
+                                            "Player": str(root / "mpv.exe"), "Directory": str(root)})
 
     def test_copy_upgrade_uses_target_preference_and_package_catalog(self) -> None:
         self.save(self.source, "en")

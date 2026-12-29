@@ -1,4 +1,4 @@
-# Dot-sourced only in temporary package copies. Real WScript shortcuts are
+# Dot-sourced only in temporary package copies. Real Windows shortcuts are
 # confined to the fixture's Programs and Desktop directories. Capture every
 # registration call without opening HKCU or notifying Explorer.
 if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) {
