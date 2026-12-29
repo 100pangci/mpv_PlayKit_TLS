@@ -988,8 +988,8 @@ components:
   status: SAFE_WITH_NOTICE
   platforms: all
   upstream: AN3223/dotfiles
-  ref: 4413db6c1b47aa70ffce40c5a91158e518881718
-  version: '2026-04-02'
+  ref: ba2f85979d77ec32b1869c1974ef9488e14197e4
+  version: '2026-12-19'
   update:
     mode: latest-commit
     license_marker: GNU Lesser General Public License

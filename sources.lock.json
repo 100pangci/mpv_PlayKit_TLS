@@ -993,7 +993,7 @@
       "version": "2021-03-28"
     },
     "an3223-denoise": {
-      "commit": "4413db6c1b47aa70ffce40c5a91158e518881718",
+      "commit": "ba2f85979d77ec32b1869c1974ef9488e14197e4",
       "family": "nlmeans",
       "files": [
         {
@@ -1002,7 +1002,7 @@
           "size": 6633,
           "source": ".config/mpv/shaders/hdeband.glsl",
           "target": "portable_config/shaders/Deband/hdeband.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/hdeband.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/hdeband.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1010,7 +1010,7 @@
           "size": 73285,
           "source": ".config/mpv/shaders/nlmeans.glsl",
           "target": "portable_config/shaders/nlmeans/nlmeans.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/nlmeans.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/nlmeans.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1018,7 +1018,7 @@
           "size": 73273,
           "source": ".config/mpv/shaders/nlmeans_light.glsl",
           "target": "portable_config/shaders/nlmeans/nlmeans_light.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/nlmeans_light.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/nlmeans_light.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1026,7 +1026,7 @@
           "size": 73531,
           "source": ".config/mpv/shaders/nlmeans_sharpen_denoise.glsl",
           "target": "portable_config/shaders/nlmeans/nlmeans_sharpen_denoise.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/nlmeans_sharpen_denoise.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/nlmeans_sharpen_denoise.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1034,7 +1034,7 @@
           "size": 73546,
           "source": ".config/mpv/shaders/nlmeans_sharpen_only.glsl",
           "target": "portable_config/shaders/nlmeans/nlmeans_sharpen_only.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/nlmeans_sharpen_only.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/nlmeans_sharpen_only.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1042,7 +1042,7 @@
           "size": 73749,
           "source": ".config/mpv/shaders/nlmeans_temporal.glsl",
           "target": "portable_config/shaders/nlmeans/nlmeans_temporal.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/nlmeans_temporal.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/nlmeans_temporal.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1050,7 +1050,7 @@
           "size": 73791,
           "source": ".config/mpv/shaders/nlmeans_light_temporal.glsl",
           "target": "portable_config/shaders/nlmeans/nlmeans_light_temporal.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/nlmeans_light_temporal.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/nlmeans_light_temporal.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1058,7 +1058,7 @@
           "size": 73566,
           "source": ".config/mpv/shaders/nlmeans_light_sharpen_denoise.glsl",
           "target": "portable_config/shaders/nlmeans/nlmeans_light_sharpen_denoise.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/nlmeans_light_sharpen_denoise.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/nlmeans_light_sharpen_denoise.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1066,7 +1066,7 @@
           "size": 73590,
           "source": ".config/mpv/shaders/nlmeans_light_sharpen_only.glsl",
           "target": "portable_config/shaders/nlmeans/nlmeans_light_sharpen_only.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/nlmeans_light_sharpen_only.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/nlmeans_light_sharpen_only.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1074,7 +1074,7 @@
           "size": 74049,
           "source": ".config/mpv/shaders/nlmeans_temporal_sharpen_denoise.glsl",
           "target": "portable_config/shaders/nlmeans/nlmeans_temporal_sharpen_denoise.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/nlmeans_temporal_sharpen_denoise.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/nlmeans_temporal_sharpen_denoise.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1082,7 +1082,7 @@
           "size": 3880,
           "source": ".config/mpv/shaders/guided.glsl",
           "target": "portable_config/shaders/guided/guided.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/guided.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/guided.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1090,7 +1090,7 @@
           "size": 3680,
           "source": ".config/mpv/shaders/guided_fast.glsl",
           "target": "portable_config/shaders/guided/guided_fast.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/guided_fast.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/guided_fast.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1098,7 +1098,7 @@
           "size": 2829,
           "source": ".config/mpv/shaders/guided_s.glsl",
           "target": "portable_config/shaders/guided/guided_s.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/guided_s.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/guided_s.glsl"
         },
         {
           "license": "LGPL-2.1-or-later",
@@ -1106,7 +1106,7 @@
           "size": 2837,
           "source": ".config/mpv/shaders/guided_s_fast.glsl",
           "target": "portable_config/shaders/guided/guided_s_fast.glsl",
-          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/4413db6c1b47aa70ffce40c5a91158e518881718/.config/mpv/shaders/guided_s_fast.glsl"
+          "url": "https://raw.githubusercontent.com/AN3223/dotfiles/ba2f85979d77ec32b1869c1974ef9488e14197e4/.config/mpv/shaders/guided_s_fast.glsl"
         }
       ],
       "id": "an3223-denoise",
@@ -1127,10 +1127,10 @@
         "spdx": "LGPL-2.1-or-later"
       },
       "platforms": "all",
-      "ref": "4413db6c1b47aa70ffce40c5a91158e518881718",
+      "ref": "ba2f85979d77ec32b1869c1974ef9488e14197e4",
       "status": "SAFE_WITH_NOTICE",
       "upstream": "AN3223/dotfiles",
-      "version": "2026-04-02"
+      "version": "2026-12-19"
     },
     "anime4k-gan": {
       "commit": "8e39551ce96ed172605c89b7dd8be855b5502cc9",
@@ -2499,8 +2499,8 @@
       "version": "v1.530"
     },
     "mpv-linux": {
-      "api_url": "https://api.github.com/repos/pkgforge-dev/mpv-AppImage/releases/assets/720832570",
-      "asset_id": 720832570,
+      "api_url": "https://api.github.com/repos/pkgforge-dev/mpv-AppImage/releases/assets/866327476",
+      "asset_id": 866327476,
       "asset_name": "mpv-v0.42.0-anylinux-x86_64.AppImage",
       "commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
       "id": "mpv-linux",
@@ -2508,7 +2508,7 @@
       "license": {
         "files": [
           {
-            "commit": "953226d87422e9ef2307afacd2e049b1ee0a7f56",
+            "commit": "984ccedf62f2cf94e960e998e25fbf43ca9ddecc",
             "license": "GPL-3.0-or-later",
             "path": "LICENSE",
             "repository": "pkgforge-dev/mpv-AppImage",
@@ -2516,7 +2516,7 @@
             "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
             "size": 35149,
             "source_path": "LICENSE",
-            "url": "https://raw.githubusercontent.com/pkgforge-dev/mpv-AppImage/953226d87422e9ef2307afacd2e049b1ee0a7f56/LICENSE"
+            "url": "https://raw.githubusercontent.com/pkgforge-dev/mpv-AppImage/984ccedf62f2cf94e960e998e25fbf43ca9ddecc/LICENSE"
           },
           {
             "commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
@@ -2562,14 +2562,14 @@
         "linux-x64"
       ],
       "provides": "mpv",
-      "published_at": "2026-11-07T13:48:12Z",
+      "published_at": "2026-12-11T16:58:57Z",
       "release_mode": "latest",
-      "release_tag": "v0.42.0@2026-11-07_1794059289",
-      "release_url": "https://github.com/pkgforge-dev/mpv-AppImage/releases/tag/v0.42.0%402026-11-07_1794059289",
-      "sha256": "c9c367a4038e85b8061ecf974521f56692f68df06f3b2cc37990ab1f43ed6203",
-      "size": 31853153,
+      "release_tag": "v0.42.0@2026-12-11_1797008334",
+      "release_url": "https://github.com/pkgforge-dev/mpv-AppImage/releases/tag/v0.42.0%402026-12-11_1797008334",
+      "sha256": "837b501955a2717e58cdf1575b2e488badd0935f35abcfd98607d6b33df0cf36",
+      "size": 31662746,
       "upstream": "pkgforge-dev/mpv-AppImage",
-      "url": "https://github.com/pkgforge-dev/mpv-AppImage/releases/download/v0.42.0%402026-11-07_1794059289/mpv-v0.42.0-anylinux-x86_64.AppImage",
+      "url": "https://github.com/pkgforge-dev/mpv-AppImage/releases/download/v0.42.0%402026-12-11_1797008334/mpv-v0.42.0-anylinux-x86_64.AppImage",
       "version": "v0.42.0"
     },
     "mpv-prescalers": {
@@ -2937,16 +2937,16 @@
       "version": "2024-01-11"
     },
     "mpv-windows": {
-      "api_url": "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/assets/733574819",
-      "asset_id": 733574819,
-      "asset_name": "mpv-x86_64-20261111-git-bcde6b93cc.7z",
-      "commit": "bcde6b93cca4d128d84e1a60d1a6db2cd81c889e",
+      "api_url": "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/assets/858006937",
+      "asset_id": 858006937,
+      "asset_name": "mpv-x86_64-20261210-git-afd386480c.7z",
+      "commit": "afd386480c27e8556e9fdef503a9ca82ab754d4f",
       "id": "mpv-windows",
       "kind": "binary",
       "license": {
         "files": [
           {
-            "commit": "bcde6b93cca4d128d84e1a60d1a6db2cd81c889e",
+            "commit": "afd386480c27e8556e9fdef503a9ca82ab754d4f",
             "license": "GPL-2.0-or-later",
             "path": "LICENSE.GPL",
             "repository": "mpv-player/mpv",
@@ -2954,10 +2954,10 @@
             "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
             "size": 17984,
             "source_path": "LICENSE.GPL",
-            "url": "https://raw.githubusercontent.com/mpv-player/mpv/bcde6b93cca4d128d84e1a60d1a6db2cd81c889e/LICENSE.GPL"
+            "url": "https://raw.githubusercontent.com/mpv-player/mpv/afd386480c27e8556e9fdef503a9ca82ab754d4f/LICENSE.GPL"
           },
           {
-            "commit": "bcde6b93cca4d128d84e1a60d1a6db2cd81c889e",
+            "commit": "afd386480c27e8556e9fdef503a9ca82ab754d4f",
             "license": "LGPL-2.1-or-later",
             "path": "LICENSE.LGPL",
             "repository": "mpv-player/mpv",
@@ -2965,7 +2965,7 @@
             "sha256": "72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9",
             "size": 26410,
             "source_path": "LICENSE.LGPL",
-            "url": "https://raw.githubusercontent.com/mpv-player/mpv/bcde6b93cca4d128d84e1a60d1a6db2cd81c889e/LICENSE.LGPL"
+            "url": "https://raw.githubusercontent.com/mpv-player/mpv/afd386480c27e8556e9fdef503a9ca82ab754d4f/LICENSE.LGPL"
           }
         ],
         "parts": [
@@ -2985,15 +2985,15 @@
         "windows-x64"
       ],
       "provides": "mpv",
-      "published_at": "2026-11-11T00:54:46Z",
+      "published_at": "2026-12-10T00:52:09Z",
       "release_mode": "latest",
-      "release_tag": "20261111",
-      "release_url": "https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261111",
-      "sha256": "f259b5fd4b5c395617c948a4fadcdf55bba1c5282fb7c13e88626b3f71072baf",
-      "size": 34181485,
+      "release_tag": "20261210",
+      "release_url": "https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210",
+      "sha256": "f91b579ecbbf620c7dcd4de100e5a79589fb5ea224e9d2e95c78c792d5eea63a",
+      "size": 34578079,
       "upstream": "shinchiro/mpv-winbuild-cmake",
-      "url": "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261111/mpv-x86_64-20261111-git-bcde6b93cc.7z",
-      "version": "20261111-git-bcde6b93cc"
+      "url": "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-x86_64-20261210-git-afd386480c.7z",
+      "version": "20261210-git-afd386480c"
     },
     "pixel_clipper": {
       "commit": "92aa62129d0fd2ce482de52b7aa0fe91e99af1b5",
@@ -3074,7 +3074,7 @@
             "url": "https://raw.githubusercontent.com/swarn/fzy-lua/e457e9b39292f4cb052735c706673da573209a0e/LICENSE"
           },
           {
-            "commit": "3b02f84d6f1fd2fd94110357e06b989883420a8c",
+            "commit": "330d25ff55c749046051370a2afe5cd045e8f9fe",
             "license": "MPL-2.0",
             "path": "MPL-2.0.txt",
             "repository": "po5/thumbfast",
@@ -3082,7 +3082,7 @@
             "sha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",
             "size": 16726,
             "source_path": "LICENSE",
-            "url": "https://raw.githubusercontent.com/po5/thumbfast/3b02f84d6f1fd2fd94110357e06b989883420a8c/LICENSE"
+            "url": "https://raw.githubusercontent.com/po5/thumbfast/330d25ff55c749046051370a2afe5cd045e8f9fe/LICENSE"
           }
         ],
         "parts": [
@@ -3118,8 +3118,8 @@
       "version": "5.13.0"
     },
     "yt-dlp-linux": {
-      "api_url": "https://api.github.com/repos/yt-dlp/yt-dlp/releases/assets/784995082",
-      "asset_id": 784995082,
+      "api_url": "https://api.github.com/repos/yt-dlp/yt-dlp/releases/assets/872332777",
+      "asset_id": 872332777,
       "asset_name": "yt-dlp_linux",
       "commit": null,
       "id": "yt-dlp-linux",
@@ -3127,24 +3127,24 @@
       "license": {
         "files": [
           {
-            "commit": "6f73a8d1664a58cdef8c25f01ffb5ab9cf730408",
+            "commit": "86991dfea6bcfd83eb25c29579026f60460aed13",
             "license": "Unlicense",
             "path": "LICENSE",
             "repository": "yt-dlp/yt-dlp",
             "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c",
             "size": 1211,
             "source_path": "LICENSE",
-            "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/6f73a8d1664a58cdef8c25f01ffb5ab9cf730408/LICENSE"
+            "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/86991dfea6bcfd83eb25c29579026f60460aed13/LICENSE"
           },
           {
-            "commit": "6f73a8d1664a58cdef8c25f01ffb5ab9cf730408",
+            "commit": "86991dfea6bcfd83eb25c29579026f60460aed13",
             "license": "NOASSERTION",
             "path": "THIRD_PARTY_LICENSES.txt",
             "repository": "yt-dlp/yt-dlp",
             "sha256": "510233b06ab5222b087d3384ac82ee3f369fde9991fb71e08175d88b72383584",
             "size": 245018,
             "source_path": "THIRD_PARTY_LICENSES.txt",
-            "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/6f73a8d1664a58cdef8c25f01ffb5ab9cf730408/THIRD_PARTY_LICENSES.txt"
+            "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/86991dfea6bcfd83eb25c29579026f60460aed13/THIRD_PARTY_LICENSES.txt"
           }
         ],
         "spdx": "Unlicense"
@@ -3152,19 +3152,19 @@
       "platforms": [
         "linux-x64"
       ],
-      "published_at": "2026-11-23T23:49:56Z",
+      "published_at": "2026-12-13T00:16:44Z",
       "release_mode": "latest",
-      "release_tag": "2026.11.23",
-      "release_url": "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23",
-      "sha256": "249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d",
-      "size": 41184064,
+      "release_tag": "2026.12.12",
+      "release_url": "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12",
+      "sha256": "57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a",
+      "size": 41443808,
       "upstream": "yt-dlp/yt-dlp",
-      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp_linux",
-      "version": "2026.11.23"
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux",
+      "version": "2026.12.12"
     },
     "yt-dlp-windows": {
-      "api_url": "https://api.github.com/repos/yt-dlp/yt-dlp/releases/assets/784995078",
-      "asset_id": 784995078,
+      "api_url": "https://api.github.com/repos/yt-dlp/yt-dlp/releases/assets/872332768",
+      "asset_id": 872332768,
       "asset_name": "yt-dlp.exe",
       "commit": null,
       "id": "yt-dlp-windows",
@@ -3172,24 +3172,24 @@
       "license": {
         "files": [
           {
-            "commit": "6f73a8d1664a58cdef8c25f01ffb5ab9cf730408",
+            "commit": "86991dfea6bcfd83eb25c29579026f60460aed13",
             "license": "Unlicense",
             "path": "LICENSE",
             "repository": "yt-dlp/yt-dlp",
             "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c",
             "size": 1211,
             "source_path": "LICENSE",
-            "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/6f73a8d1664a58cdef8c25f01ffb5ab9cf730408/LICENSE"
+            "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/86991dfea6bcfd83eb25c29579026f60460aed13/LICENSE"
           },
           {
-            "commit": "6f73a8d1664a58cdef8c25f01ffb5ab9cf730408",
+            "commit": "86991dfea6bcfd83eb25c29579026f60460aed13",
             "license": "NOASSERTION",
             "path": "THIRD_PARTY_LICENSES.txt",
             "repository": "yt-dlp/yt-dlp",
             "sha256": "510233b06ab5222b087d3384ac82ee3f369fde9991fb71e08175d88b72383584",
             "size": 245018,
             "source_path": "THIRD_PARTY_LICENSES.txt",
-            "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/6f73a8d1664a58cdef8c25f01ffb5ab9cf730408/THIRD_PARTY_LICENSES.txt"
+            "url": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/86991dfea6bcfd83eb25c29579026f60460aed13/THIRD_PARTY_LICENSES.txt"
           }
         ],
         "spdx": "Unlicense"
@@ -3197,19 +3197,19 @@
       "platforms": [
         "windows-x64"
       ],
-      "published_at": "2026-11-23T23:49:56Z",
+      "published_at": "2026-12-13T00:16:44Z",
       "release_mode": "latest",
-      "release_tag": "2026.11.23",
-      "release_url": "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23",
-      "sha256": "622ed48023cac1daa52a3bf3a6ac38f03514de214b5f0fa069389fd0f6d17e5c",
-      "size": 23627865,
+      "release_tag": "2026.12.12",
+      "release_url": "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12",
+      "sha256": "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6",
+      "size": 23676803,
       "upstream": "yt-dlp/yt-dlp",
-      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp.exe",
-      "version": "2026.11.23"
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
+      "version": "2026.12.12"
     }
   },
-  "generated_at": "2026-12-01T23:55:06Z",
-  "inputs_hash": "48761ef7e13e1482342f31a3a09c2fd9e3233596721c0d7fca34fdbd146b5979",
+  "generated_at": "2026-12-29T16:06:01Z",
+  "inputs_hash": "bcbce99d3f7fddf34e2ff755b28fabfb992e82455b095f27d71a0dcb5041d750",
   "repository": "100pangci/mpv_PlayKit_TLS",
   "schema": 1
 }
