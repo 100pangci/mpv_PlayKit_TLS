@@ -7,6 +7,7 @@
 -- clear can never remove another owner's preview.
 
 local Hud = {}
+local t = playkit_ui.module("touch")
 
 local OVERLAY_INTERVAL = 1 / 60
 local THUMB_INTERVAL = 1 / 25
@@ -72,6 +73,22 @@ local function escape_ass(text)
 	text = text:gsub("{", "\\{")
 	text = text:gsub("}", "\\}")
 	return text
+end
+
+-- Approximate glyph advances without allocating a second overlay or calling
+-- mpv on each movement. Reserve a full em for CJK, and allow for bold digits.
+local function panel_font(text, width, short_side)
+	local units = 0
+	for i = 1, #text do
+		local byte = text:byte(i)
+		if byte >= 192 then units = units + 1
+		elseif byte == 32 or byte == 58 or byte == 46 then units = units + 0.4
+		elseif byte < 128 then units = units + 0.68 end
+	end
+	-- Match panel_geometry's short-side scaling even in portrait mode.
+	local limit = 36 * clamp(1, short_side / 1080, 2)
+	return math.max(1, floor(math.min(math.max(22, short_side * 0.052), limit,
+		(width - 24) / math.max(units, 1))))
 end
 
 local function text_event(x, y, align, size, text, opts)
@@ -208,15 +225,20 @@ function Hud:in_lock_button(x, y)
 end
 
 function Hud:panel_geometry(width, height, small)
-	local panel_width = math.min(width - 32, math.max(300, width * 0.46))
-	if panel_width < 120 then panel_width = math.max(80, width - 16) end
-	local panel_height = small and PANEL_HEIGHT_SMALL or PANEL_HEIGHT
+	local scale = clamp(1, math.min(width, height) / 1080, 2)
+	local panel_height = (small and PANEL_HEIGHT_SMALL or PANEL_HEIGHT) * scale
 	if height < panel_height + PANEL_TOP + 8 then
 		panel_height = math.max(48, height - 8)
 	end
-	local panel_x = floor((width - panel_width) / 2)
 	local panel_y = PANEL_TOP
 	if panel_y + panel_height > height - 4 then panel_y = math.max(4, height - 4 - panel_height) end
+	local left = 8
+	if self.lock.locked or self.lock.button_visible then
+		local button = self:camera_rect() or self:lock_rect()
+		if panel_y + panel_height >= button.ay then left = button.bx + 8 end
+	end
+	local panel_width = math.max(1, math.min(width - left - 8, math.max(500, width * 0.54)))
+	local panel_x = math.max(left, floor((width - panel_width) / 2))
 	return panel_x, panel_y, panel_width, panel_height
 end
 
@@ -259,21 +281,20 @@ function Hud:draw_preview(parts, width, height, data)
 	data = data or self.preview
 	if not data then return end
 	local px, py, pw, ph = self:draw_panel(parts, width, height, false)
-	local text_size = math.max(22, math.min(42, math.floor(height * 0.052)))
 	local line_y = py + math.floor(ph * 0.34)
 	local text
 	if data.kind == "frame_step" then
 		local ms = finite(data.target) and floor(math.max(0, data.target) * 1000 + 0.5)
 		local clock = ms and (format_clock(ms / 1000, true) .. string.format(".%03d", ms % 1000)) or "--:--:--.---"
-		text = (data.forward and "下一帧  " or "上一帧  ") .. clock
+		text = t(data.forward and "next_frame" or "prev_frame", clock)
 		if finite(data.duration) and data.duration > 0 and pw >= 420 then
 			text = text .. " / " .. format_clock(data.duration, true)
 		end
-		text_size = math.min(text_size, floor((pw - 24) / (pw >= 420 and 17 or 11)))
 	else
 		text = self:preview_text(data)
 	end
-	parts[#parts + 1] = text_event(width / 2, line_y, 5, text_size, text, {
+	local size = panel_font(text, pw, math.min(width, height))
+	parts[#parts + 1] = text_event(px + pw / 2, line_y, 5, size, text, {
 		color = "FFFFFF", outline = 3,
 	})
 	local bar_ax = px + 24
@@ -293,31 +314,23 @@ end
 function Hud:feedback_text(fb)
 	local kind = fb.kind
 	if kind == "volume" then
-		return string.format("音量 %.0f%%", (tonumber(fb.value) or 0))
+		return t("volume", tonumber(fb.value) or 0)
 	elseif kind == "brightness" then
 		local value = tonumber(fb.value) or 0
-		return string.format("亮度 %+d", math.floor(value + (value >= 0 and 0.5 or -0.5)))
+		return t("brightness", math.floor(value + 0.5))
 	elseif kind == "zoom" then
 		local zoom = tonumber(fb.value) or 0
-		local factor = 2 ^ zoom
-		return string.format("缩放 %.2fx", factor)
-	elseif kind == "zoom_reset" then
-		return "已重置缩放与平移"
+		return t("zoom", 2 ^ zoom)
 	elseif kind == "speed" then
 		if fb.applied == false then return nil end
-		return string.format("长按加速 %.2fx", tonumber(fb.value) or 2)
+		return t("speed", tonumber(fb.value) or 2)
 	elseif kind == "seek_total" then
 		local total = tonumber(fb.value) or 0
-		local verb = total < 0 and "快退" or "快进"
-		return string.format("%s %s", verb, format_seconds_total(math.abs(total)))
-	elseif kind == "seek_unavailable" then
-		return fb.text or "当前媒体不可跳转"
+		return t(total < 0 and "rewind" or "forward", format_seconds_total(math.abs(total)))
 	elseif kind == "speed_end" then
 		return nil
-	elseif kind == "lock_hint" then
-		return "触控已锁定 · 长按解锁"
 	end
-	return fb.text
+	return t(kind)
 end
 
 function Hud:draw_feedback(parts, width, height)
@@ -327,9 +340,9 @@ function Hud:draw_feedback(parts, width, height)
 	if not text then return end
 	local has_bar = fb.kind == "volume" or fb.kind == "brightness"
 	local px, py, pw, ph = self:draw_panel(parts, width, height, not has_bar)
-	local text_size = math.max(22, math.min(42, math.floor(height * 0.052)))
 	local text_y = has_bar and (py + math.floor(ph * 0.34)) or (py + math.floor(ph / 2))
-	parts[#parts + 1] = text_event(width / 2, text_y, 5, text_size, text, {
+	local size = panel_font(text, pw, math.min(width, height))
+	parts[#parts + 1] = text_event(px + pw / 2, text_y, 5, size, text, {
 		color = "FFFFFF", outline = 3,
 	})
 	if has_bar then
@@ -357,8 +370,7 @@ function Hud:build_overlay()
 	elseif self.feedback and self.feedback.kind == "frame_step" then
 		self:draw_preview(parts, width, height, self.feedback)
 	elseif self.feedback then
-		local text = self:feedback_text(self.feedback)
-		if text then self:draw_feedback(parts, width, height) end
+		self:draw_feedback(parts, width, height)
 	end
 	self:draw_lock(parts, width, height)
 	return table.concat(parts, "\n"), width, height
@@ -450,7 +462,8 @@ function Hud:thumb_position(data)
 	local width, height = self:display_size()
 	local margin = 16
 	if width < thumb_w + margin * 2 or height < thumb_h + margin * 2 then return nil end
-	local hud_bottom = PANEL_TOP + PANEL_HEIGHT + 8
+	local _, top, _, panel_height = self:panel_geometry(width, height, false)
+	local hud_bottom = top + panel_height + 8
 	local finger_x = tonumber(data.x) or width / 2
 	local finger_y = tonumber(data.y) or height / 2
 	local gap = 18
@@ -460,8 +473,15 @@ function Hud:thumb_position(data)
 		-- picture; the text/time preview remains readable.
 		return nil
 	end
-	local x = clamp(margin, finger_x - thumb_w / 2, width - thumb_w - margin)
 	local y = clamp(hud_bottom, above_y, height - thumb_h - margin)
+	local left = margin
+	if self.lock.button_visible or self.lock.locked then
+		local lock = self:lock_rect()
+		local first = self:camera_rect() or lock
+		if y + thumb_h >= first.ay and y <= lock.by then left = lock.bx + margin end
+	end
+	if left + thumb_w + margin > width then return nil end
+	local x = clamp(left, finger_x - thumb_w / 2, width - thumb_w - margin)
 	return floor(x), floor(y), thumb_w, thumb_h
 end
 
@@ -575,7 +595,7 @@ end
 function Hud:show_lock_hint(now)
 	self:stop_frame_tracking()
 	self.feedback = {
-		kind = "lock_hint", text = "触控已锁定 · 长按解锁",
+		kind = "lock_hint",
 		expires = (tonumber(now) or self.mp.get_time()) + LOCK_HINT_DURATION,
 	}
 	self:schedule_feedback_expiry(LOCK_HINT_DURATION)
@@ -656,7 +676,6 @@ function Hud:show_feedback(kind, payload)
 		min = payload.min,
 		max = payload.max,
 		applied = payload.applied,
-		text = payload.text,
 	}
 	if kind == "seek_total" then
 		-- payload.value is the cumulative signed total in seconds.

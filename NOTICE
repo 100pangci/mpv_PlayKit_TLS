@@ -3,7 +3,8 @@ Copyright (C) 2026 mpv PlayKit TLS contributors
 
 This project's original material - configuration files, build tooling,
 documentation, the installer scripts under installer/, the Rust sources under
-updater/helper/, and the Lua scripts under scripts/local/ and updater/ - is
+updater/helper/, and the Lua scripts under scripts/, config/common/playkit/
+and updater/ - is
 licensed under the GNU General Public License, version 3 or (at your option) any
 later version.  The full license text is in LICENSE.
 
@@ -12,11 +13,13 @@ fetched at build time and remain under their own upstream licenses:
 
   uosc                         LGPL-2.1-or-later
                                (includes MIT lib/fzy.lua and an MPL-2.0
-                               thumbfast FFI snippet; notices kept in-file.
-                               scripts/uosc/main.lua carries a documented
-                               mpv PlayKit build-time patch, dated 2026-10-31,
-                               that adds the automatic UI scale; the full
-                               modified source is included in every package.)
+                               thumbfast FFI snippet with in-file notices.
+                               PlayKit adds automatic UI scale (2026-10-31),
+                               Windows touch hooks (2026-12-26) and UI language
+                               hooks (2026-12-29). The Chinese catalogs are
+                               extended and a Japanese catalog is supplied.
+                               Modified uosc source ships in every package.
+                               THIRD_PARTY.md lists the affected files.)
   mpv (Windows build)          GPL-2.0-or-later / LGPL-2.1-or-later
   mpv (Linux AppImage)         GPL-3.0-or-later / GPL-2.0-or-later
   LXGW WenKai Mono Lite        OFL-1.1
@@ -41,9 +44,11 @@ fetched at build time and remain under their own upstream licenses:
 SimpleHistory and SimpleBookmark are fetched at build time from
 Eisa01/mpv-scripts at the commit recorded in sources.lock.json and remain
 under BSD-2-Clause.  Their license text is shipped as
-licenses/eisa01-mpv-scripts/LICENSE.  The PlayKit-specific option files under
-portable_config/script-opts/ are project configuration, not modified upstream
-script code.
+licenses/eisa01-mpv-scripts/LICENSE.  After checking the original digests,
+PlayKit applies list and OSD localization hooks dated 2026-12-29. See the
+sha256 and shipped_sha256 fields in manifest.json for each original and
+modified script. The adapter in portable_config/playkit/history.lua and
+the PlayKit-specific option files are project code and configuration.
 
 dynamic-crop.lua is fetched at build time from Ashyni/mpv-scripts at the commit
 recorded in sources.lock.json and remains under MIT.  It is the original

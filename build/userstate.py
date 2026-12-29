@@ -95,7 +95,8 @@ user/patches/auto/v2/ 下，并在应用新官方配置后重新应用。同一�
 
 历史、书签与运行时数据
 ----------------------
-以下日志由播放器的历史/书签脚本在运行时写入：
+界面语言默认跟随系统。菜单选择后，偏好保存在 user/data/language.txt。
+删除这个文件并重启即可恢复自动识别。它和以下日志都不参与配置 patch。
     portable_config/user/data/mpvHistory.log     播放历史
     portable_config/user/data/mpvBookmark.log    播放书签
 

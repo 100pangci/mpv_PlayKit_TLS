@@ -117,6 +117,9 @@ Linux mpv 使用 `mode: latest` 跟随 pkgforge 的稳定发布。每次稳定�
 数据文件写成脚本。Lua 脚本必须自带上游许可证头，且 `license_marker` 要在文件
 中匹配；同仓库许可证文本变化时更新会失败并要求人工复核。
 
+Eisa01 的两个脚本还须经过[列表和 OSD 补丁校验](history-i18n.md)。
+更新来源时需一并复核成品哈希、日志分组兼容性和隐私模式。
+
 ### 跟随上游更新
 
 `update.mode` 决定月度工作流如何移动 pin：
@@ -227,14 +230,19 @@ application/octet-stream`，公开仓库和私有仓库都能工作。仓库公�
   `portable_config/scripts/uosc/main.lua`，加入 `scale=0` 自动 UI 缩放并观察
   显示器尺寸变化；补丁带有明确修改说明，上游锚点变化时构建失败。该通用补丁
   两个平台都会应用。
+- 两个平台随后应用 `build/patch_uosc_i18n.py` 和 `build/uosc_languages.py`，
+  为 `main.lua`、`lib/intl.lua`、`lib/menus.lua`、`lib/buttons.lua`、
+  `lib/utils.lua`、`elements/Controls.lua` 接入菜单与界面语言。上游
+  `intl/zh-hans.json`、`intl/zh-HK.json` 接受补译，`intl/ja.json` 由本项目提供。
+  在线字幕检索仍使用上游 `get_languages()`。详见[语言维护说明](i18n.md)。
 - Windows x64 另在 `build/patch_uosc_touch.py` 中安装原创触控模块到
   `lib/playkit_touch/`，并对 `main.lua`、`lib/cursor.lua`、
   `elements/Element.lua`、`elements/Elements.lua`、`elements/Timeline.lua` 应用带独立版本标记的
-  `playkit-touch v1` 补丁；Linux 产物没有这些文件、标记、监听器或配置，仍只
-  应用通用缩放补丁。详见 [windows-touch.md](windows-touch.md)。
+  `playkit-touch v1` 补丁。Linux 产物不安装 Windows 触控模块、标记、监听器或配置。
+  Linux 保留 uosc 原版 `lib/cursor.lua` 对 `touch-pos` 的通用观察，用第一个触点
+  移动指针。Windows 手势识别器、锁键和相机均未接入。详见 [windows-touch.md](windows-touch.md)。
 - 构建时只保留当前平台的 `scripts/uosc/bin/ziggy-*`，删除其他平台 helper。
-- uosc 菜单通过 `input.conf` 末尾带 `#!` 的注释配置；这项菜单定制本身不需要
-  修改 uosc 源码。
+- uosc 菜单沿用 `input.conf` 末尾带 `#!` 的注释，读取用户补丁生效后的菜单树再翻译。
 - 缩略图由本仓库原创的 `scripts/local/thumbfast.lua` 实现：它按 uosc 的公开消息
   协议响应 `thumbfast-info`、`thumb`、`clear`，复用随包 mpv 子进程按需解码，不依赖
   `thumb_engine/` 或第三方 thumbfast。

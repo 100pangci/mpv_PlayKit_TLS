@@ -6,6 +6,9 @@
 local mp = require "mp"
 local msg = require "mp.msg"
 local utils = require "mp.utils"
+-- This test loads the production HUD in a separate VM from uosc.
+playkit_ui = dofile(mp.command_native({ "expand-path", "~~/playkit/i18n.lua" }))
+local t = playkit_ui.module("touch")
 
 local failures = {}
 local reply = nil
@@ -55,8 +58,8 @@ local function check_gesture_commands()
 	local hud = dofile(hud_path).new(mp)
 	local function capture(label)
 		mp.osd_message(label, 1)
-		mp.commandv("osd-msg", "screenshot", "video")
-		mp.commandv("osd-msg", "screenshot", "subtitles")
+		mp.commandv("no-osd", "screenshot", "video")
+		mp.commandv("no-osd", "screenshot", "subtitles")
 	end
 	capture("OSD A")
 	mp.add_timeout(0.25, function()
@@ -76,6 +79,8 @@ local function check_gesture_commands()
 						return
 					end
 					if not data:find(stamp, 1, true) then fail("touch HUD missing decoded time " .. stamp) end
+					local label = t(command == "frame-step" and "next_frame" or "prev_frame", "")
+					if not data:find(label, 1, true) then fail("touch HUD missing localized frame label") end
 					msg.info(string.format("%s paused at %.4f", command, pos))
 					next_step()
 				elseif mp.get_time() > deadline then

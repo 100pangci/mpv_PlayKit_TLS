@@ -1,0 +1,18 @@
+{
+  "next_frame": ["Next frame  %s", "下一帧  %s", "下一影格  %s", "コマ送り  %s"],
+  "prev_frame": ["Prev. frame  %s", "上一帧  %s", "上一影格  %s", "コマ戻し  %s"],
+  "volume": ["Volume %.0f%%", "音量 %.0f%%", "音量 %.0f%%", "音量 %.0f%%"],
+  "brightness": ["Brightness %+d", "亮度 %+d", "亮度 %+d", "明るさ %+d"],
+  "zoom": ["Zoom %.2fx", "缩放 %.2fx", "縮放 %.2fx", "ズーム %.2fx"],
+  "zoom_reset": ["Zoom and pan reset", "已重置缩放与平移", "已重設縮放與平移", "ズームと位置をリセット"],
+  "speed": ["Speed %.2fx", "长按加速 %.2fx", "長按加速 %.2fx", "長押しで %.2f 倍速"],
+  "rewind": ["Rewind %s", "快退 %s", "倒轉 %s", "早戻し %s"],
+  "forward": ["Forward %s", "快进 %s", "快轉 %s", "早送り %s"],
+  "seek_unavailable": ["Seeking unavailable", "当前媒体不可跳转", "目前的媒體無法跳轉", "シークできません"],
+  "lock_hint": ["Locked · Hold to unlock", "触控已锁定 · 长按解锁", "觸控已鎖定 · 長按解鎖", "タッチロック中 · 長押しで解除"],
+  "paused": ["Paused", "已暂停", "已暫停", "一時停止"],
+  "resumed": ["Playing", "继续播放", "繼續播放", "再生"],
+  "shot_video": ["Frame captured", "已截取原始画面", "已擷取原始畫面", "映像を保存しました"],
+  "shot_subtitles": ["Captured with subtitles", "已截取带字幕画面", "已擷取含字幕的畫面", "字幕付きで保存しました"],
+  "shot_failed": ["Capture failed", "截图失败", "截圖失敗", "撮影に失敗しました"]
+}

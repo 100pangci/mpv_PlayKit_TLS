@@ -1,8 +1,8 @@
 schema: 1
 # Upstream scripts and their assets.  uosc is fetched from its official
-# release; the build applies one small, documented patch to
-# portable_config/scripts/uosc/main.lua (build/patch_uosc.py) that adds the
-# automatic UI scale.  All other uosc files remain upstream; see THIRD_PARTY.md.
+# release. The build adds automatic UI scale and display-language hooks,
+# completes three UI catalogs, and adds touch hooks only on Windows.
+# See THIRD_PARTY.md for the exact modification scope.
 # Local scripts live in scripts/local/ instead.
 components:
   # Eisa01's history and bookmark scripts are fetched as immutable raw files
@@ -10,7 +10,8 @@ components:
   # build.script_update refreshes the commit/file hashes and refuses to accept
   # a changed license text automatically.  PlayKit ships its own overrides in
   # config/common/script-opts/ so the data paths and key bindings fit this
-  # distribution.
+  # distribution. After the raw SHA-256 checks, build.patch_eisa verifies
+  # both localized files against reviewed postimages (docs/history-i18n.md).
   - id: eisa01-mpv-scripts
     kind: raw-files
     platforms: all

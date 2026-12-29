@@ -12,6 +12,9 @@ if not script_path or script_path == "" then
 	os.exit(2)
 end
 
+local ui_path = (os.getenv("PLAYKIT_TEST_ROOT") or ".") .. "/tests/lua/ui_fixture.lua"
+local ui = dofile(ui_path)
+local t = ui.module("local")
 local TEST_OPTIONS = {}
 
 local DEFAULT_PROPERTIES = {
@@ -80,6 +83,10 @@ local function stub_set_property(name, value)
 end
 
 local mp_stub = {
+	command_native = function(cmd)
+		assert(cmd[1] == "expand-path" and cmd[2] == "~~/playkit/i18n.lua")
+		return ui_path
+	end,
 	get_property = function(name, default)
 		local value = PROPERTIES[name]
 		if value == nil then return default end
@@ -173,9 +180,9 @@ local options_stub = {
 	end,
 }
 
-package.preload["mp"] = function() return mp_stub end
-package.preload["mp.msg"] = function() return mp_stub.msg end
-package.preload["mp.options"] = function() return options_stub end
+package.loaded["mp"] = mp_stub
+package.loaded["mp.msg"] = mp_stub.msg
+package.loaded["mp.options"] = options_stub
 
 -- Loading must never open a file.  dofile() uses the C file API, so replacing
 -- the Lua io.open function can safely detect script-level file access.
@@ -381,7 +388,8 @@ if file ~= nil then
 	eq(text:find("os.execute", 1, true), nil, "os.execute must not be used")
 	eq(text:find("io.popen", 1, true), nil, "io.popen must not be used")
 	eq(text:find('name%s*=%s*"subprocess"'), nil, "no subprocess may be started")
-	eq(text:find("mp.command_native", 1, true), nil,
+	local rest = text:gsub('mp%.command_native%(%{ "expand%-path", "~~/playkit/i18n%.lua" %}%)', "", 1)
+	eq(rest:find("mp.command_native", 1, true), nil,
 		"pip must not run external commands")
 end
 
@@ -558,11 +566,11 @@ eq(PROPERTIES["autofit-larger"], "0x0", "autofit-larger is cleared")
 eq(PROPERTIES["autofit-smaller"], "0x0", "autofit-smaller is cleared")
 eq(PROPERTIES["window-scale"], 1.25, "window-scale is never touched")
 eq(PROPERTIES["keepaspect-window"], false, "keepaspect-window is untouched")
-ok(last_osd():find("已进入画中画", 1, true) ~= nil, "enter OSD")
+eq(last_osd(), t("pip_enter", t("pip_br"), 480, 270), "enter OSD")
 
 send("status")
-ok(last_osd():find("已开启", 1, true) ~= nil, "status reports active")
-ok(last_osd():find("右下角", 1, true) ~= nil, "status reports the corner")
+eq(last_osd(), t("pip_status", t("pip_br"), 480, 270), "status reports active")
+ok(last_osd():find(t("pip_br"), 1, true) ~= nil, "status reports the corner")
 
 send("toggle")
 eq(PROPERTIES.geometry, "800x450+10+20", "geometry restored")
@@ -575,12 +583,12 @@ eq(PROPERTIES.border, true, "border restored")
 eq(PROPERTIES.ontop, false, "ontop restored")
 eq(PROPERTIES["keepaspect-window"], false, "keepaspect-window restored")
 eq(PROPERTIES["window-maximized"], true, "window-maximized restored")
-ok(last_osd():find("已退出画中画", 1, true) ~= nil, "exit OSD")
+ok(last_osd():find(t("pip_exit"), 1, true) ~= nil, "exit OSD")
 
 send("status")
-ok(last_osd():find("未开启", 1, true) ~= nil, "status reports inactive")
+ok(last_osd():find(t("pip_inactive"), 1, true) ~= nil, "status reports inactive")
 send("off")
-ok(last_osd():find("未开启", 1, true) ~= nil, "off is idempotent")
+ok(last_osd():find(t("pip_inactive"), 1, true) ~= nil, "off is idempotent")
 
 -- Toggle twice more to prove the command itself is idempotent.
 send("toggle")
@@ -671,20 +679,20 @@ eq(PROPERTIES.border, true, "border rolled back after failure")
 eq(PROPERTIES.ontop, false, "ontop rolled back after failure")
 eq(PROPERTIES.autofit, "25%x25%", "autofit rolled back after failure")
 eq(PROPERTIES["window-maximized"], false, "window-maximized rolled back")
-ok(last_osd():find("进入画中画失败", 1, true) ~= nil, "failure OSD")
+ok(last_osd():find(t("pip_error", ""), 1, true) ~= nil, "failure OSD")
 send("status")
-ok(last_osd():find("未开启", 1, true) ~= nil, "failed entry stays inactive")
+ok(last_osd():find(t("pip_inactive"), 1, true) ~= nil, "failed entry stays inactive")
 FAIL_PROPERTIES.geometry = nil
 
 reset_world()
 PROPERTIES["display-width"] = 0
 PROPERTIES["display-height"] = 0
 send("on")
-eq(last_osd(), "当前无法获取屏幕尺寸，画中画不可用",
+eq(last_osd(), t("pip_unavailable"),
 	"missing display produces the documented OSD")
 eq(#state.changes, 0, "no property may change without a display size")
 send("status")
-ok(last_osd():find("未开启", 1, true) ~= nil, "missing display keeps the state")
+ok(last_osd():find(t("pip_inactive"), 1, true) ~= nil, "missing display keeps the state")
 
 -- ---------------------------------------------------------------------------
 -- New file, display changes and manual moves

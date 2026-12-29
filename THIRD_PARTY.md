@@ -8,7 +8,7 @@
 | mpv (Windows) | [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake) | 播放器 | GPL-2.0-or-later / LGPL-2.1-or-later（按组件） | `mpv.exe`, `mpv.com`, `d3dcompiler_43.dll` |
 | mpv (Linux) | [pkgforge-dev/mpv-AppImage](https://github.com/pkgforge-dev/mpv-AppImage) | 播放器运行时 | 按对象分别适用：GPL-3.0-or-later（AppImage 打包/运行时）；GPL-2.0-or-later / LGPL-2.1-or-later（其中 mpv 本体） | `mpv/` |
 | yt-dlp | [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp) | 在线视频解析 | Unlicense | `yt-dlp.exe` / `yt-dlp` |
-| uosc | [tomasklaen/uosc](https://github.com/tomasklaen/uosc) | UI 与菜单 | 按对象分别适用：LGPL-2.1-or-later（uosc 主体）；MIT（`lib/fzy.lua`）、MPL-2.0（`lib/utils.lua` 的 thumbfast FFI 片段）、Apache-2.0（图标字体）；`main.lua` 含本项目构建时缩放补丁，Windows 包的 `main.lua`/`lib/cursor.lua`/`elements/Element.lua`/`elements/Elements.lua`/`elements/Timeline.lua` 另含本项目 Windows 触控补丁，`lib/playkit_touch/` 为本项目原创模块（见下文） | `portable_config/scripts/uosc/` |
+| uosc | [tomasklaen/uosc](https://github.com/tomasklaen/uosc) | UI 与菜单 | LGPL-2.1-or-later（主体）、MIT（`lib/fzy.lua`）、MPL-2.0（`lib/utils.lua` 的 thumbfast FFI 片段）、Apache-2.0（图标字体）。两平台均应用缩放和界面语言补丁，Windows 另含触控补丁与原创模块，范围见下文 | `portable_config/scripts/uosc/` |
 | uosc / Material Icons | [google/material-design-icons](https://github.com/google/material-design-icons) | uosc 图标字体 | Apache-2.0 | `portable_config/fonts/uosc_icons.otf` |
 | fzy (Lua) | [swarn/fzy-lua](https://github.com/swarn/fzy-lua) | uosc 菜单模糊匹配 | MIT | `portable_config/scripts/uosc/lib/fzy.lua` |
 | thumbfast FFI 片段 | [po5/thumbfast](https://github.com/po5/thumbfast) | uosc 缩略图 FFI 声明 | MPL-2.0 | `portable_config/scripts/uosc/lib/utils.lua` |
@@ -30,9 +30,12 @@
 
 `SimpleHistory.lua` 和 `SimpleBookmark.lua` 不提交到本仓库，而是由
 `manifests/scripts.yml` 固定到 `Eisa01/mpv-scripts` 的完整 commit，经
-`build.resolve` / `build.fetch` 下载并校验 SHA-256；其 BSD-2-Clause 许可证原文
-随包放在 `licenses/eisa01-mpv-scripts/LICENSE`。本项目只在
-`config/common/script-opts/` 中提供路径和快捷键覆盖，不修改上游脚本。
+`build.resolve` / `build.fetch` 下载并校验 SHA-256。两份脚本保留上游版权和
+BSD-2-Clause 声明，许可证原文随包放在 `licenses/eisa01-mpv-scripts/LICENSE`。
+`build/patch_eisa.py` 在原件验证通过后添加列表和 OSD 显示适配（2026-12-29），
+原始和成品 SHA-256 分别记录在包内 `manifest.json` 的 `sha256` 和 `shipped_sha256`。
+详见[历史与书签校验记录](docs/history-i18n.md)。日志路径、快捷键和列表样式由
+`config/common/script-opts/` 设置。
 
 `dynamic_crop.lua` 同样不提交到本仓库。它是 `Ashyni/mpv-scripts` 的原始上游
 实现（`dyphire/mpv-config` 中的同名文件只是副本），由 `manifests/scripts.yml`
@@ -46,7 +49,7 @@ GPL 代码；它由 shinchiro 的 Windows 构建附带，按 Microsoft 的 Direc
 可再分发条款随包提供。
 
 本项目自己的 Lua（`idle-brand`、`save_global_props`、`input_plus`、`thumbfast`、
-`screenshot_tools`、`pip`、`update-check`，以及 Windows 包内安装到
+`screenshot_tools`、`pip`、`update-check`、`playkit_language`、`portable_config/playkit/` 下的语言与菜单模块，以及 Windows 包内安装到
 `portable_config/scripts/uosc/lib/playkit_touch/` 的 `gestures.lua`/`adapter.lua`/
 `hud.lua`）为原创实现，按仓库 **GPL-3.0-or-later** 分发，不属于第三方组件。
 Windows 触控模块的 `lib/playkit_touch/` 文件名和目录属于本项目，不来自上游
@@ -132,9 +135,14 @@ SPDX**（例如 `LICENSE.LGPL` 标为 `LGPL-2.1-or-later`，`LICENSE.GPL` 标为
   `build/patch_uosc.py` 对 `scripts/uosc/main.lua` 打一个小补丁：新增
   `scale=0` 自动缩放模式，按当前显示器较短边计算 UI 倍率（1080p 为 100%），
   并在窗口移到另一块显示器时重新计算。补丁位置带有本项目名称和日期
-  （2026-10-31）的显著修改说明；Linux 包仅修改这一处，其余 uosc 文件保持上游
-  原样。
-  Windows 包随后由 `build/patch_uosc_touch.py` 应用第二阶段的 Windows 原生触控
+  （2026-10-31）的显著修改说明。
+  两个平台还应用 `build/patch_uosc_i18n.py`（uosc 5.13.0，2026-12-29），
+  在 `main.lua`、`lib/intl.lua` 初始化显示语言，在 `lib/menus.lua`、
+  `elements/Controls.lua`、`lib/buttons.lua` 和 `lib/utils.lua` 接入菜单、
+  按钮及剪贴板提示。`build/uosc_languages.py` 合并上游简繁中文词典与项目补译，
+  新增日语词典。`intl/zh-hans.json`、`intl/zh-HK.json` 和 `intl/ja.json`
+  随 uosc 按 LGPL-2.1-or-later 分发，维护步骤见[界面语言说明](docs/i18n.md)。
+  Windows 包随后由 `build/patch_uosc_touch.py` 应用 Windows 原生触控
   补丁（版本标记 `playkit-touch v1, 2026-12-26`）：向 uosc 的
   `lib/playkit_touch/` 安装本项目原创的 `gestures.lua`、`adapter.lua`、`hud.lua`
   （按 GPL-3.0-or-later 分发，仍属于本项目自有代码），并修改

@@ -6,7 +6,7 @@ from pathlib import Path
 from .common import ROOT, sha256_file
 
 INPUT_PATHS = (
-    "config",
+    "config",  # Includes playkit/*.lua, multilingual JSON and Windows touch labels.
     "scripts/local",
     "updater",
     "manifests",

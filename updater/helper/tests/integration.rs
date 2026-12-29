@@ -457,11 +457,37 @@ fn setup_old_install(root: &Path) {
 }
 
 #[test]
+fn cli_verification_warnings_follow_the_portable_preference() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write_package(root, OLD_VERSION, false);
+    fs::remove_file(root.join("portable_config/mpv.conf")).unwrap();
+    for (locale, warning) in [
+        ("en", "Missing configuration file: mpv.conf"),
+        ("zh-Hans", "配置文件缺失：mpv.conf"),
+        ("zh-Hant", "找不到設定檔：mpv.conf"),
+        ("ja", "設定ファイルがありません：mpv.conf"),
+    ] {
+        write_file(root.join("portable_config/user/data/language.txt"), locale);
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_playkit-updater"))
+            .args(["verify", "--root"])
+            .arg(root)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let stdout = String::from_utf8(result.stdout).unwrap();
+        assert!(stdout.contains(warning), "{stdout}");
+    }
+}
+
+#[test]
 fn full_install_captures_edits_preserves_user_layer_and_rolls_back() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("playkit");
     fs::create_dir(&root).unwrap();
     setup_old_install(&root);
+    let preference = root.join("portable_config/user/data/language.txt");
+    write_file(&preference, "zh-Hant\n");
     // A direct edit to a managed file: no manual patch.
     write_file(
         root.join("portable_config/mpv.conf"),
@@ -474,6 +500,7 @@ fn full_install_captures_edits_preserves_user_layer_and_rolls_back() {
     assert_eq!(report.previous_version, OLD_VERSION);
 
     assert_eq!(read_version(&root), NEW_VERSION);
+    assert_eq!(fs::read_to_string(&preference).unwrap(), "zh-Hant\n");
     let mpv_conf = fs::read_to_string(root.join("portable_config/mpv.conf")).unwrap();
     assert!(mpv_conf.contains("volume=70"), "{mpv_conf}");
     assert!(mpv_conf.contains("new-option=yes"), "{mpv_conf}");
@@ -508,6 +535,7 @@ fn full_install_captures_edits_preserves_user_layer_and_rolls_back() {
         "new bookmark\n",
     );
     let updated_runtime = [
+        ("user/data/language.txt", "auto\n"),
         ("_cache/watch_later/movie.state", "position=20\n"),
         ("watch_later/other.state", "position=5\n"),
         ("saved-props.json", "{\"volume\":90}\n"),
@@ -523,6 +551,8 @@ fn full_install_captures_edits_preserves_user_layer_and_rolls_back() {
     assert!(previous_path(&root).is_dir());
     let status = read_status_file(&root).unwrap().unwrap();
     assert_eq!(status.state, "installed");
+    assert_eq!(status.message_id.as_deref(), Some("status.installed"));
+    assert_eq!(status.message_args, [NEW_VERSION]);
 
     rollback(&RollbackOptions {
         root: root.clone(),
@@ -671,7 +701,7 @@ fn same_version_is_blocked_before_downloading() {
 
     let error = install(&options).unwrap_err();
     assert_eq!(error.kind, playkit_updater::util::ErrorKind::Blocked);
-    assert!(error.user.contains("最新版本"), "{}", error.user);
+    assert_eq!(error.message_id, "error.latest");
     assert_eq!(read_version(&root), OLD_VERSION);
 }
 
@@ -831,11 +861,19 @@ fn repair_if_needed_tracks_patch_changes_and_skips_an_unchanged_layer() {
 
     let unchanged = playkit_updater::update::repair(&options(true)).unwrap();
     assert!(!unchanged.repaired);
+    let preference = root.join("portable_config/user/data/language.txt");
+    write_file(&preference, "ja\n");
+    assert!(
+        !playkit_updater::update::repair(&options(true))
+            .unwrap()
+            .repaired
+    );
     assert!(!unchanged.changed);
 
     write_file(&patch, "schema=2\ntarget=mpv.conf\n\n[global]\nvolume=56\n");
     let changed = playkit_updater::update::repair(&options(true)).unwrap();
     assert!(changed.repaired);
+    assert_eq!(fs::read_to_string(preference).unwrap(), "ja\n");
     assert!(changed.changed);
     let mpv_conf = fs::read_to_string(root.join("portable_config/mpv.conf")).unwrap();
     assert!(mpv_conf.contains("volume=56"), "{mpv_conf}");

@@ -6,5 +6,5 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$ROOT"
 exec "$ROOT/mpv/AppRun" --config=no \
-	--include="$ROOT/installer/modes/benchmark.conf" \
+	--include="$ROOT/installer/modes/benchmark.conf" --script="$ROOT/installer/modes/benchmark.lua" \
 	--profile=bench_api_3 "$@"

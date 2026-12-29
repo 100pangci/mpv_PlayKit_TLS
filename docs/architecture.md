@@ -184,7 +184,13 @@ LICENSE_PROVENANCE.md
 除以 1080 计算倍率（1080p 为 100%），并观察 `display-width` / `display-height`，
 窗口拖到另一块显示器时重新计算。正数 `scale` 仍保持上游“OS DPI 因子 × 用户值”
 的语义。补丁锚点在上游更新后找不到时构建会明确失败；被打补丁的文件带有本项目
-名称与修改日期的说明，Linux 包其余 uosc 文件保持上游原样。
+名称与修改日期的说明。
+
+两个平台接着应用 `build/patch_uosc_i18n.py`，在初始化翻译缓存前选定界面语言。
+`build/uosc_languages.py` 补全上游词典，`build/i18n.py` 生成菜单匹配表和英文后备资源。
+共用模块位于 `portable_config/playkit/`，由各脚本在自己的 Lua 环境中加载。
+原生菜单观察器和偏好写入由 `scripts/playkit_language.lua` 负责。
+详见[界面语言维护](i18n.md)和[历史与书签补丁](history-i18n.md)。
 
 Windows 另见 `build/patch_uosc_touch.py`：在原缩放补丁之后应用 Windows 触控
 补丁，保存 `state.base_scale` 并乘上运行时 `playkit_touch_runtime.layout_scale`，

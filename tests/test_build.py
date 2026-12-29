@@ -1544,6 +1544,13 @@ class InstallerTests(unittest.TestCase):
             installer = package / "installer" / "windows" / "install.ps1"
             installer.parent.mkdir(parents=True)
             installer.write_bytes(source.read_bytes())
+            language = source.with_name("language.ps1")
+            installer.with_name(language.name).write_bytes(language.read_bytes())
+            resources = package / "portable_config" / "playkit"
+            resources.mkdir(parents=True)
+            (resources / "installer.json").write_bytes(
+                (ROOT / "config" / "common" / "playkit" / "installer.json").read_bytes()
+            )
             target = Path(directory) / "安装目标"
             probe = Path(directory) / "probe.ps1"
             probe.write_text(
@@ -1665,6 +1672,7 @@ try {
                 portable / "update-check-state.json",
                 portable / "user" / "data" / "mpvHistory.log",
                 portable / "user" / "data" / "mpvBookmark.log",
+                portable / "user" / "data" / "language.txt",
                 portable / "user" / "screenshots" / "shot.png",
                 portable / "user" / "screenshot-tools" / "queue.jsonl",
                 portable / "user" / "patches" / "auto" / "v2" / "input.conf.patch",

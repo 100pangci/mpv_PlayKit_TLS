@@ -8,6 +8,7 @@
 //! domain socket.  Configuration is read from `umpv.conf` next to the binary
 //! (or `portable_config/umpv.conf`), with command-line overrides for testing.
 
+use crate::i18n::text as tr;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
@@ -89,9 +90,8 @@ impl Config {
                     }
                 }
                 "loadfile_flag" | "flag" => {
-                    self.loadfile_flag = LoadFlag::parse(&value).ok_or_else(|| {
-                        UmpvError::Failed(format!("无效的 Loadfile_Flag：{value}"))
-                    })?;
+                    self.loadfile_flag = LoadFlag::parse(&value)
+                        .ok_or_else(|| UmpvError::Failed(tr("umpv.flag_config", &[&value])))?;
                 }
                 _ => {}
             }
@@ -130,6 +130,7 @@ pub fn main_entry() -> ExitCode {
         .as_deref()
         .and_then(Path::parent)
         .unwrap_or_else(|| Path::new("."));
+    crate::i18n::init(Some(exe_dir));
     match run(args, exe_dir) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -165,12 +166,10 @@ pub fn run(args: Vec<OsString>, exe_dir: &Path) -> Result<(), UmpvError> {
         .files
         .iter()
         .map(|value| {
-            value.to_str().map(str::to_owned).ok_or_else(|| {
-                UmpvError::Usage(format!(
-                    "文件名不是有效的 UTF-8：{}",
-                    value.to_string_lossy()
-                ))
-            })
+            value
+                .to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| UmpvError::Usage(tr("umpv.utf", &[&value.to_string_lossy()])))
         })
         .collect::<Result<Vec<_>, _>>()?;
     let commands = loadfile_commands(&files, config.loadfile_flag);
@@ -178,16 +177,16 @@ pub fn run(args: Vec<OsString>, exe_dir: &Path) -> Result<(), UmpvError> {
     match connect(&config.socket) {
         Ok(mut stream) => {
             write_commands(&mut stream, &commands)
-                .map_err(|error| UmpvError::Failed(format!("无法向 mpv IPC 发送命令：{error}")))?;
+                .map_err(|error| UmpvError::Failed(tr("umpv.send", &[&error.to_string()])))?;
         }
         Err(error) if is_missing(&error) => {
             cleanup_stale_socket(&config.socket);
             spawn_player(exe_dir, &config.socket, &files)?;
         }
         Err(error) => {
-            return Err(UmpvError::Failed(format!(
-                "无法连接 mpv IPC {}：{error}",
-                config.socket
+            return Err(UmpvError::Failed(tr(
+                "umpv.connect",
+                &[&config.socket, &error.to_string()],
             )));
         }
     }
@@ -195,16 +194,8 @@ pub fn run(args: Vec<OsString>, exe_dir: &Path) -> Result<(), UmpvError> {
 }
 
 fn usage() -> String {
-    format!(
-        "umpv {version}\n\
-         \n\
-         用法:\n\
-           umpv [--config <文件>] [--socket <名称>] [--flag replace|append|append-play] [--] <文件>...\n\
-         \n\
-         把文件交给正在运行的 mpv PlayKit；没有实例时启动一个新的单实例播放器。\n\
-         配置文件默认读取程序目录下的 {CONFIG_NAME}（其次 portable_config/{CONFIG_NAME}）。\n",
-        version = env!("CARGO_PKG_VERSION")
-    )
+    format!("umpv {}\n\n{}:\n  umpv [--config <path>] [--socket <name>] [--flag replace|append|append-play] [--] <file>...\n\n{}\n",
+        env!("CARGO_PKG_VERSION"), tr("cli.usage", &[]), tr("umpv.about",&[]))
 }
 
 fn has_flag(args: &[OsString], names: &[&str]) -> bool {
@@ -239,7 +230,7 @@ fn parse_args(args: Vec<OsString>) -> Result<ParsedArgs, UmpvError> {
             index += 1;
             let value = args
                 .get(index)
-                .ok_or_else(|| UmpvError::Usage("--config 缺少路径".to_string()))?;
+                .ok_or_else(|| UmpvError::Usage(tr("umpv.config", &[])))?;
             parsed.config = Some(PathBuf::from(value));
         } else if let Some(value) = text.strip_prefix("--socket=") {
             parsed.socket = Some(value.to_string());
@@ -248,7 +239,7 @@ fn parse_args(args: Vec<OsString>) -> Result<ParsedArgs, UmpvError> {
             parsed.socket = Some(
                 args.get(index)
                     .and_then(|value| value.to_str())
-                    .ok_or_else(|| UmpvError::Usage("--socket 缺少名称".to_string()))?
+                    .ok_or_else(|| UmpvError::Usage(tr("umpv.socket", &[])))?
                     .to_string(),
             );
         } else if let Some(value) = text.strip_prefix("--flag=") {
@@ -258,10 +249,10 @@ fn parse_args(args: Vec<OsString>) -> Result<ParsedArgs, UmpvError> {
             let value = args
                 .get(index)
                 .and_then(|value| value.to_str())
-                .ok_or_else(|| UmpvError::Usage("--flag 缺少取值".to_string()))?;
+                .ok_or_else(|| UmpvError::Usage(tr("umpv.flag", &[])))?;
             parsed.flag = Some(parse_flag(value)?);
         } else if text.starts_with('-') && text != "-" {
-            return Err(UmpvError::Usage(format!("未知参数：{text}")));
+            return Err(UmpvError::Usage(tr("umpv.unknown", &[&text])));
         } else {
             parsed.files.push(args[index].clone());
         }
@@ -271,11 +262,7 @@ fn parse_args(args: Vec<OsString>) -> Result<ParsedArgs, UmpvError> {
 }
 
 fn parse_flag(value: &str) -> Result<LoadFlag, UmpvError> {
-    LoadFlag::parse(value).ok_or_else(|| {
-        UmpvError::Usage(format!(
-            "无效的 --flag：{value}（可选 replace、append、append-play）"
-        ))
-    })
+    LoadFlag::parse(value).ok_or_else(|| UmpvError::Usage(tr("umpv.invalid", &[value])))
 }
 
 fn load_config(explicit: Option<&Path>, exe_dir: &Path) -> Result<Config, UmpvError> {
@@ -286,7 +273,10 @@ fn load_config(explicit: Option<&Path>, exe_dir: &Path) -> Result<Config, UmpvEr
     let mut config = Config::default();
     if let Some(path) = path {
         let text = fs::read_to_string(&path).map_err(|error| {
-            UmpvError::Failed(format!("无法读取配置文件 {}：{error}", path.display()))
+            UmpvError::Failed(tr(
+                "umpv.read",
+                &[&path.display().to_string(), &error.to_string()],
+            ))
         })?;
         config.apply_text(&text)?;
     }
@@ -429,7 +419,7 @@ fn connect(socket: &str) -> io::Result<Stream> {
             }
         }
     }
-    Err(last.unwrap_or_else(|| io::Error::other("mpv IPC 一直处于忙状态")))
+    Err(last.unwrap_or_else(|| io::Error::other(tr("umpv.busy", &[]))))
 }
 
 fn is_missing(error: &io::Error) -> bool {
@@ -515,7 +505,10 @@ fn spawn_player(exe_dir: &Path, socket: &str, files: &[String]) -> Result<(), Um
         command.creation_flags(0x0800_0000);
     }
     let child = command.spawn().map_err(|error| {
-        UmpvError::Failed(format!("无法启动 mpv（{}）：{error}", executable.display()))
+        UmpvError::Failed(tr(
+            "umpv.launch",
+            &[&executable.display().to_string(), &error.to_string()],
+        ))
     })?;
     drop(child);
     Ok(())

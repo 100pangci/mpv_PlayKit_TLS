@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
     mpv PlayKit - umpv association registration.
 
@@ -17,6 +17,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'language.ps1')
 $script:ProgId = 'mpv-playkit.umpv'
 $script:Capabilities = 'HKCU:\Software\Clients\Media\mpv-playkit-umpv\Capabilities'
 $script:PackageRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -63,7 +64,7 @@ function Get-MediaExtensions {
 }
 
 if (-not (Test-Path -LiteralPath $script:ExePath)) {
-    throw "umpv.exe not found: $($script:ExePath)"
+    throw (Get-PlayKitText 'umpv_missing' $script:ExePath)
 }
 
 $classes = 'HKCU:\Software\Classes'
@@ -71,8 +72,8 @@ $icon = Join-Path $InstallDir 'installer\windows\mpv-playkit.ico'
 $progRoot = Join-Path $classes $script:ProgId
 New-Item -Path "$progRoot\DefaultIcon" -Force | Out-Null
 New-Item -Path "$progRoot\shell\open\command" -Force | Out-Null
-Set-ItemProperty -Path $progRoot -Name '(default)' -Value 'mpv PlayKit (single instance)'
-Set-ItemProperty -Path $progRoot -Name 'FriendlyTypeName' -Value 'mpv PlayKit media file'
+Set-ItemProperty -Path $progRoot -Name '(default)' -Value (Get-PlayKitText 'single')
+Set-ItemProperty -Path $progRoot -Name 'FriendlyTypeName' -Value (Get-PlayKitText 'media')
 New-ItemProperty -Path $progRoot -Name 'EditFlags' -PropertyType DWord -Value 65536 -Force | Out-Null
 Set-ItemProperty -Path "$progRoot\DefaultIcon" -Name '(default)' -Value "$icon,0"
 Set-ItemProperty -Path $progRoot -Name 'AlwaysShowInOpenWith' -Value ''
@@ -82,8 +83,8 @@ $appRoot = Join-Path $classes 'Applications\umpv.exe'
 New-Item -Path "$appRoot\DefaultIcon" -Force | Out-Null
 New-Item -Path "$appRoot\shell\open\command" -Force | Out-Null
 New-Item -Path "$appRoot\SupportedTypes" -Force | Out-Null
-Set-ItemProperty -Path $appRoot -Name '(default)' -Value 'mpv PlayKit (single instance)'
-Set-ItemProperty -Path $appRoot -Name 'FriendlyAppName' -Value 'mpv PlayKit (single instance)'
+Set-ItemProperty -Path $appRoot -Name '(default)' -Value (Get-PlayKitText 'single')
+Set-ItemProperty -Path $appRoot -Name 'FriendlyAppName' -Value (Get-PlayKitText 'single')
 Set-ItemProperty -Path $appRoot -Name 'ApplicationCompany' -Value 'mpv PlayKit TLS contributors'
 Set-ItemProperty -Path "$appRoot\DefaultIcon" -Name '(default)' -Value "$icon,0"
 Set-ItemProperty -Path "$appRoot\shell\open\command" -Name '(default)' -Value "`"$($script:ExePath)`" `"%1`""
@@ -95,8 +96,8 @@ Set-ItemProperty -Path $appPath -Name '(default)' -Value $script:ExePath
 Set-ItemProperty -Path $appPath -Name 'Path' -Value $InstallDir
 
 New-Item -Path "$script:Capabilities\FileAssociations" -Force | Out-Null
-Set-ItemProperty -Path $script:Capabilities -Name 'ApplicationName' -Value 'mpv PlayKit (single instance)'
-Set-ItemProperty -Path $script:Capabilities -Name 'ApplicationDescription' -Value 'Open media in one mpv PlayKit window'
+Set-ItemProperty -Path $script:Capabilities -Name 'ApplicationName' -Value (Get-PlayKitText 'single')
+Set-ItemProperty -Path $script:Capabilities -Name 'ApplicationDescription' -Value (Get-PlayKitText 'single_desc')
 New-Item -Path 'HKCU:\Software\RegisteredApplications' -Force | Out-Null
 Set-ItemProperty -Path 'HKCU:\Software\RegisteredApplications' -Name $script:ProgId `
     -Value 'Software\Clients\Media\mpv-playkit-umpv\Capabilities'
@@ -109,15 +110,15 @@ foreach ($ext in Get-MediaExtensions) {
     try {
         Set-RegNone -KeyPath 'Software\Classes\Applications\umpv.exe\SupportedTypes' -Name ".$ext"
     } catch {
-        Write-Log "Skipped SupportedTypes for .$ext : $($_.Exception.Message)"
+        Write-Log (Get-PlayKitText 'skip_supported' $ext $_.Exception.Message)
     }
     try {
         New-Item -Path (Join-Path $classes ".$ext\OpenWithProgids") -Force -ErrorAction Stop | Out-Null
         Set-RegNone -KeyPath "Software\Classes\.$ext\OpenWithProgids" -Name $script:ProgId
         Set-ItemProperty -Path "$script:Capabilities\FileAssociations" -Name ".$ext" -Value $script:ProgId
     } catch {
-        Write-Log "Skipped OpenWithProgids for .$ext : $($_.Exception.Message)"
+        Write-Log (Get-PlayKitText 'skip_open' $ext $_.Exception.Message)
     }
 }
 
-Write-Log "umpv registered for the current user: $($script:ExePath)"
+Write-Log (Get-PlayKitText 'umpv_registered' $script:ExePath)

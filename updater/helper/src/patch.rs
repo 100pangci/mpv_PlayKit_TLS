@@ -123,13 +123,13 @@ impl PatchDoc {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         if text.len() > MAX_PATCH_BYTES {
             return Err(Failure::blocked(
-                "用户 patch 文件过大。",
+                "error.patch_size",
                 format!("{source}: {} bytes", text.len()),
             ));
         }
         if text.contains('\0') {
             return Err(Failure::blocked(
-                "用户 patch 包含无效字符。",
+                "error.patch_char",
                 format!("{source}: NUL byte"),
             ));
         }
@@ -155,14 +155,14 @@ impl PatchDoc {
             if trimmed.starts_with('[') {
                 if !trimmed.ends_with(']') {
                     return Err(Failure::blocked(
-                        "用户 patch 格式错误。",
+                        "error.patch_format",
                         format!("{source}:{line_number}: unterminated section header"),
                     ));
                 }
                 let name = &trimmed[1..trimmed.len() - 1];
                 if name.is_empty() || name.contains('[') || name.contains(']') {
                     return Err(Failure::blocked(
-                        "用户 patch 格式错误。",
+                        "error.patch_format",
                         format!("{source}:{line_number}: invalid section name"),
                     ));
                 }
@@ -178,25 +178,25 @@ impl PatchDoc {
             if let Some(value) = trimmed.strip_prefix("schema=") {
                 if schema.is_some() {
                     return Err(Failure::blocked(
-                        "用户 patch 重复声明 schema。",
+                        "error.patch_schema_dup",
                         format!("{source}:{line_number}"),
                     ));
                 }
                 if seen_content || !items.is_empty() {
                     return Err(Failure::blocked(
-                        "用户 patch 的 schema 必须位于其他内容之前。",
+                        "error.patch_schema_first",
                         format!("{source}:{line_number}"),
                     ));
                 }
                 let parsed = value.trim().parse::<u32>().map_err(|_| {
                     Failure::blocked(
-                        "用户 patch 的 schema 无效。",
+                        "error.patch_schema",
                         format!("{source}:{line_number}: {value:?}"),
                     )
                 })?;
                 if !(MIN_PATCH_SCHEMA..=PATCH_SCHEMA).contains(&parsed) {
                     return Err(Failure::blocked(
-                        "用户 patch 的 schema 版本不受支持。",
+                        "error.patch_version",
                         format!("{source}:{line_number}: schema={parsed}"),
                     ));
                 }
@@ -207,14 +207,14 @@ impl PatchDoc {
             if let Some(value) = trimmed.strip_prefix("target=") {
                 if seen_content || !items.is_empty() {
                     return Err(Failure::blocked(
-                        "用户 patch 的 target 必须位于操作之前。",
+                        "error.patch_target_order",
                         format!("{source}:{line_number}"),
                     ));
                 }
                 let value = value.trim().replace('\\', "/");
                 relative_path(&value).map_err(|error| {
                     Failure::blocked(
-                        "用户 patch 的 target 路径无效。",
+                        "error.patch_target",
                         format!("{source}:{line_number}: {}", error.detail),
                     )
                 })?;
@@ -224,7 +224,7 @@ impl PatchDoc {
             }
             let Some(schema_value) = schema else {
                 return Err(Failure::blocked(
-                    "用户 patch 缺少 schema=1。",
+                    "error.patch_schema_missing",
                     format!("{source}:{line_number}"),
                 ));
             };
@@ -233,7 +233,7 @@ impl PatchDoc {
             if trimmed.starts_with('@') {
                 if schema_value < 2 {
                     return Err(Failure::blocked(
-                        "用户 patch 的行操作需要 schema=2。",
+                        "error.patch_lines",
                         format!("{source}:{line_number}: {trimmed:?}"),
                     ));
                 }
@@ -308,7 +308,7 @@ impl PatchDoc {
                 if let Some(rest) = strip_directive(directive, "append") {
                     if !rest.trim().is_empty() {
                         return Err(Failure::blocked(
-                            "用户 patch 的 @append 不接受选择器。",
+                            "error.patch_append",
                             format!("{source}:{line_number}: {rest:?}"),
                         ));
                     }
@@ -330,7 +330,7 @@ impl PatchDoc {
                 if let Some(rest) = strip_directive(directive, "prepend") {
                     if !rest.trim().is_empty() {
                         return Err(Failure::blocked(
-                            "用户 patch 的 @prepend 不接受选择器。",
+                            "error.patch_prepend",
                             format!("{source}:{line_number}: {rest:?}"),
                         ));
                     }
@@ -354,20 +354,17 @@ impl PatchDoc {
                         parse_splice_args(rest, source, line_number)?;
                     if remove == 0 {
                         return Err(Failure::blocked(
-                            "用户 patch 的 @splice 需要 remove>=1；插入请使用 @after/@before。",
+                            "error.splice_remove_min",
                             format!("{source}:{line_number}"),
                         ));
                     }
                     let block = parse_block(&lines, &mut index, source, line_number)?;
                     let expected = remove.checked_add(insert).ok_or_else(|| {
-                        Failure::blocked(
-                            "用户 patch 的 @splice remove/insert 数值过大。",
-                            format!("{source}:{line_number}"),
-                        )
+                        Failure::blocked("error.splice_limit", format!("{source}:{line_number}"))
                     })?;
                     if block.len() != expected {
                         return Err(Failure::blocked(
-                            "用户 patch 的 @splice 行数与 remove/insert 不一致。",
+                            "error.splice_count",
                             format!(
                                 "{source}:{line_number}: expected {expected}, got {}",
                                 block.len()
@@ -390,14 +387,14 @@ impl PatchDoc {
                     continue;
                 }
                 return Err(Failure::blocked(
-                    "用户 patch 无法识别的行操作。",
+                    "error.operation",
                     format!("{source}:{line_number}: {trimmed:?}"),
                 ));
             }
 
             if trimmed.starts_with('|') {
                 return Err(Failure::blocked(
-                    "用户 patch 在行块之外遇到了 | 行。",
+                    "error.block_line",
                     format!("{source}:{line_number}"),
                 ));
             }
@@ -415,13 +412,13 @@ impl PatchDoc {
                 let key = rest.trim();
                 if key.is_empty() || key.contains('=') {
                     return Err(Failure::blocked(
-                        "用户 patch 的删除语法错误。",
+                        "error.patch_delete",
                         format!("{source}:{line_number}: {trimmed:?}"),
                     ));
                 }
                 if !kind.validate_key(key) {
                     return Err(Failure::blocked(
-                        "用户 patch 包含无效的配置键。",
+                        "error.config_key",
                         format!("{source}:{line_number}: {key:?}"),
                     ));
                 }
@@ -437,7 +434,7 @@ impl PatchDoc {
             }
             let Some(eq) = rest.find('=') else {
                 return Err(Failure::blocked(
-                    "用户 patch 无法识别。",
+                    "error.patch_unknown",
                     format!("{source}:{line_number}: {trimmed:?}"),
                 ));
             };
@@ -445,13 +442,13 @@ impl PatchDoc {
             let value = rest[eq + 1..].trim();
             if !kind.validate_key(key) {
                 return Err(Failure::blocked(
-                    "用户 patch 包含无效的配置键。",
+                    "error.config_key",
                     format!("{source}:{line_number}: {key:?}"),
                 ));
             }
             if kind == ConfigKind::Input && value.is_empty() {
                 return Err(Failure::blocked(
-                    "input.conf 的用户 patch 缺少命令。",
+                    "error.patch_command",
                     format!("{source}:{line_number}: {key:?}"),
                 ));
             }
@@ -467,13 +464,13 @@ impl PatchDoc {
 
         let Some(schema) = schema else {
             return Err(Failure::blocked(
-                "用户 patch 缺少 schema=1。",
+                "error.patch_schema_missing",
                 source.to_string(),
             ));
         };
         if items.len() > MAX_ENTRIES {
             return Err(Failure::blocked(
-                "用户 patch 条目过多。",
+                "error.patch_count",
                 format!("{source}: {} entries", items.len()),
             ));
         }
@@ -487,22 +484,16 @@ impl PatchDoc {
 
     pub fn load(path: &Path, expected_target: &str, kind: ConfigKind) -> Result<Self> {
         let bytes = std::fs::read(path).map_err(|error| {
-            Failure::blocked(
-                "读取用户 patch 失败。",
-                format!("{}: {error}", path.display()),
-            )
+            Failure::blocked("error.patch_read", format!("{}: {error}", path.display()))
         })?;
         let text = String::from_utf8(bytes).map_err(|error| {
-            Failure::blocked(
-                "用户 patch 不是有效的 UTF-8。",
-                format!("{}: {error}", path.display()),
-            )
+            Failure::blocked("error.patch_utf", format!("{}: {error}", path.display()))
         })?;
         let doc = Self::parse(&text, &path.display().to_string(), kind)?;
         if let Some(target) = &doc.target {
             if target != expected_target {
                 return Err(Failure::blocked(
-                    "用户 patch 的 target 与文件名不一致。",
+                    "error.patch_name",
                     format!(
                         "{}: target={target}, expected {expected_target}",
                         path.display()
@@ -609,21 +600,21 @@ fn parse_block(
         }
         let Some(content) = raw.strip_prefix('|') else {
             return Err(Failure::blocked(
-                "用户 patch 的行块内容必须以 | 开头，并以 @end 结束。",
+                "error.block_syntax",
                 format!("{source}:{}: {raw:?}", *index + 1),
             ));
         };
         result.push(content.to_string());
         if result.len() > MAX_BLOCK_LINES {
             return Err(Failure::blocked(
-                "用户 patch 的行块过大。",
+                "error.block_size",
                 format!("{source}:{start_line}"),
             ));
         }
         *index += 1;
     }
     Err(Failure::blocked(
-        "用户 patch 的行块缺少 @end。",
+        "error.block_end",
         format!("{source}:{start_line}"),
     ))
 }
@@ -631,7 +622,7 @@ fn parse_block(
 fn require_nonempty(block: &[String], source: &str, line: usize, directive: &str) -> Result<()> {
     if block.is_empty() {
         return Err(Failure::blocked(
-            "用户 patch 的行操作缺少内容。",
+            "error.block_empty",
             format!("{source}:{line}: {directive}"),
         ));
     }
@@ -650,7 +641,7 @@ fn parse_splice_args(
     for part in text.split_whitespace() {
         let Some((key, value)) = part.split_once('=') else {
             return Err(Failure::blocked(
-                "用户 patch 的 @splice 参数格式错误。",
+                "error.splice_arguments",
                 format!("{source}:{line}: {part:?}"),
             ));
         };
@@ -658,41 +649,35 @@ fn parse_splice_args(
             "remove" => {
                 if remove.is_some() {
                     return Err(Failure::blocked(
-                        "用户 patch 的 @splice 重复参数。",
+                        "error.splice_duplicate",
                         format!("{source}:{line}: {key}"),
                     ));
                 }
                 remove = Some(value.parse::<usize>().map_err(|_| {
-                    Failure::blocked(
-                        "用户 patch 的 @splice remove 无效。",
-                        format!("{source}:{line}: {value:?}"),
-                    )
+                    Failure::blocked("error.splice_remove", format!("{source}:{line}: {value:?}"))
                 })?);
             }
             "insert" => {
                 if insert.is_some() {
                     return Err(Failure::blocked(
-                        "用户 patch 的 @splice 重复参数。",
+                        "error.splice_duplicate",
                         format!("{source}:{line}: {key}"),
                     ));
                 }
                 insert = Some(value.parse::<usize>().map_err(|_| {
-                    Failure::blocked(
-                        "用户 patch 的 @splice insert 无效。",
-                        format!("{source}:{line}: {value:?}"),
-                    )
+                    Failure::blocked("error.splice_insert", format!("{source}:{line}: {value:?}"))
                 })?);
             }
             "occurrence" => {
                 let parsed = value.parse::<usize>().map_err(|_| {
                     Failure::blocked(
-                        "用户 patch 的 @splice occurrence 无效。",
+                        "error.splice_occurrence",
                         format!("{source}:{line}: {value:?}"),
                     )
                 })?;
                 if parsed == 0 {
                     return Err(Failure::blocked(
-                        "用户 patch 的 @splice occurrence 必须从 1 开始。",
+                        "error.splice_occurrence_min",
                         format!("{source}:{line}"),
                     ));
                 }
@@ -704,7 +689,7 @@ fn parse_splice_args(
                     "trim" => MatchMode::Trim,
                     _ => {
                         return Err(Failure::blocked(
-                            "用户 patch 的 @splice match 必须是 exact 或 trim。",
+                            "error.splice_match",
                             format!("{source}:{line}: {value:?}"),
                         ));
                     }
@@ -712,7 +697,7 @@ fn parse_splice_args(
             }
             _ => {
                 return Err(Failure::blocked(
-                    "用户 patch 的 @splice 包含未知参数。",
+                    "error.splice_unknown",
                     format!("{source}:{line}: {key}"),
                 ));
             }
@@ -720,13 +705,13 @@ fn parse_splice_args(
     }
     let Some(remove) = remove else {
         return Err(Failure::blocked(
-            "用户 patch 的 @splice 缺少 remove。",
+            "error.splice_remove_missing",
             format!("{source}:{line}"),
         ));
     };
     let Some(insert) = insert else {
         return Err(Failure::blocked(
-            "用户 patch 的 @splice 缺少 insert。",
+            "error.splice_insert_missing",
             format!("{source}:{line}"),
         ));
     };
@@ -737,7 +722,7 @@ fn parse_selector(text: &str, kind: ConfigKind, source: &str, line: usize) -> Re
     let text = text.trim();
     let Some((kind_part, value)) = text.split_once(':') else {
         return Err(Failure::blocked(
-            "用户 patch 的选择器缺少冒号。",
+            "error.selector_colon",
             format!("{source}:{line}: {text:?}"),
         ));
     };
@@ -750,7 +735,7 @@ fn parse_selector(text: &str, kind: ConfigKind, source: &str, line: usize) -> Re
         "line" => SelectorKind::Line,
         _ => {
             return Err(Failure::blocked(
-                "用户 patch 的选择器类型无效。",
+                "error.selector_type",
                 format!("{source}:{line}: {name:?}"),
             ));
         }
@@ -758,13 +743,13 @@ fn parse_selector(text: &str, kind: ConfigKind, source: &str, line: usize) -> Re
     let value = value.trim();
     if value.is_empty() {
         return Err(Failure::blocked(
-            "用户 patch 的选择器内容为空。",
+            "error.selector_empty",
             format!("{source}:{line}: {text:?}"),
         ));
     }
     if value.contains('\n') || value.contains('\r') {
         return Err(Failure::blocked(
-            "用户 patch 的选择器包含换行。",
+            "error.selector_newline",
             format!("{source}:{line}"),
         ));
     }
@@ -772,13 +757,13 @@ fn parse_selector(text: &str, kind: ConfigKind, source: &str, line: usize) -> Re
         SelectorKind::Menu | SelectorKind::Command => {
             if kind != ConfigKind::Input {
                 return Err(Failure::blocked(
-                    "menu/command 选择器只能用于 input.conf。",
+                    "error.selector_input",
                     format!("{source}:{line}: {text:?}"),
                 ));
             }
             if value.contains('#') {
                 return Err(Failure::blocked(
-                    "menu/command 选择器不能包含 #。",
+                    "error.selector_hash",
                     format!("{source}:{line}: {text:?}"),
                 ));
             }
@@ -786,13 +771,13 @@ fn parse_selector(text: &str, kind: ConfigKind, source: &str, line: usize) -> Re
         SelectorKind::Section => {
             if kind != ConfigKind::Profiles {
                 return Err(Failure::blocked(
-                    "section 选择器只能用于 profiles.conf。",
+                    "error.selector_profile",
                     format!("{source}:{line}: {text:?}"),
                 ));
             }
             if value.contains('[') || value.contains(']') {
                 return Err(Failure::blocked(
-                    "section 选择器包含无效字符。",
+                    "error.selector_char",
                     format!("{source}:{line}: {text:?}"),
                 ));
             }
@@ -800,7 +785,7 @@ fn parse_selector(text: &str, kind: ConfigKind, source: &str, line: usize) -> Re
         SelectorKind::Key => {
             if !kind.validate_key(value) {
                 return Err(Failure::blocked(
-                    "用户 patch 的 key 选择器包含无效的配置键。",
+                    "error.selector_key",
                     format!("{source}:{line}: {value:?}"),
                 ));
             }
@@ -822,7 +807,7 @@ fn parse_occurrence<'a>(
     if let Some(open) = text.find('[') {
         if !text.ends_with(']') {
             return Err(Failure::blocked(
-                "用户 patch 的选择器序号格式错误。",
+                "error.selector_index_format",
                 format!("{source}:{line}: {text:?}"),
             ));
         }
@@ -830,13 +815,13 @@ fn parse_occurrence<'a>(
         let value = &text[open + 1..text.len() - 1];
         let occurrence = value.parse::<usize>().map_err(|_| {
             Failure::blocked(
-                "用户 patch 的选择器序号无效。",
+                "error.selector_index",
                 format!("{source}:{line}: {value:?}"),
             )
         })?;
         if occurrence == 0 {
             return Err(Failure::blocked(
-                "用户 patch 的选择器序号必须从 1 开始。",
+                "error.selector_index_min",
                 format!("{source}:{line}: {text:?}"),
             ));
         }

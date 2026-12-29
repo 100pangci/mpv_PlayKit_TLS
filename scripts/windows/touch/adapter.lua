@@ -943,7 +943,12 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 			end
 		elseif kind == "screenshot" then
 			-- Never capture the window/OSD or toggle subtitle visibility.
-			mp.commandv("osd-msg", "screenshot", action.mode)
+			local _, err = mp.commandv("no-osd", "screenshot", action.mode)
+			if err then msg.warn("playkit_touch: screenshot: " .. tostring(err)) end
+			if self.hud then
+				self.hud:show_feedback(err and "shot_failed"
+					or (action.mode == "video" and "shot_video" or "shot_subtitles"))
+			end
 			self:debug("screenshot mode=%s", action.mode)
 		elseif kind == "frame_step" then
 			-- Native forward stepping briefly resumes decoding and auto-pauses.
@@ -963,12 +968,15 @@ function Instance:process_actions(actions, now, parent_mouse_deferred)
 				and mp.get_property_native("pause") == action.paused then
 				local _, err = mp.commandv("cycle", "pause")
 				if not err and self.hud then
-					self.hud:show_feedback("playback", { text = action.paused and "继续播放" or "已暂停" })
+					self.hud:show_feedback(action.paused and "resumed" or "paused")
 				end
 				self:debug("two-finger tap -> cycle pause")
 			end
 		elseif kind == "tap_center" then
-			mp.commandv("cycle", "pause")
+			local _, err = mp.commandv("cycle", "pause")
+			if not err and self.hud then
+				self.hud:show_feedback(mp.get_property_native("pause") and "paused" or "resumed")
+			end
 			self:debug("double tap center -> cycle pause")
 		elseif kind == "tap_seek" then
 			local seconds = tonumber(action.seconds) or 0

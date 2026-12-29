@@ -20,6 +20,7 @@ use crate::config::{
 use crate::download::{
     fetch_metadata, sha256_of, verify_downloaded, DirFetcher, Fetcher, HttpFetcher, ReleaseLocation,
 };
+use crate::i18n::text as tr;
 use crate::manifest::{
     expected_asset_name, normalize_tag, parse_sha256sums, ReleaseManifest, MAX_ARCHIVE_BYTES,
     MAX_METADATA_BYTES,
@@ -64,8 +65,9 @@ impl UnmanagedPolicy {
             "capture" => Ok(Self::Capture),
             "discard" => Ok(Self::Discard),
             "abort" => Ok(Self::Abort),
-            _ => Err(Failure::usage(format!(
-                "--unmanaged must be capture, discard or abort (got {value:?})"
+            _ => Err(Failure::usage(tr(
+                "cli.unmanaged",
+                &[&format!("{value:?}")],
             ))),
         }
     }
@@ -84,9 +86,7 @@ impl RelaunchPolicy {
             "auto" => Ok(Self::Auto),
             "yes" => Ok(Self::Yes),
             "no" => Ok(Self::No),
-            _ => Err(Failure::usage(format!(
-                "--relaunch must be auto, yes or no (got {value:?})"
-            ))),
+            _ => Err(Failure::usage(tr("cli.relaunch", &[&format!("{value:?}")]))),
         }
     }
 }
@@ -124,29 +124,25 @@ pub struct Inventory {
 
 pub fn install(options: &InstallOptions) -> Result<InstallReport> {
     if !is_valid_repository(&options.repository) {
-        return Err(Failure::usage(format!(
-            "repository must be owner/name (got {:?})",
-            options.repository
+        return Err(Failure::usage(tr(
+            "cli.repository",
+            &[&format!("{:?}", options.repository)],
         )));
     }
     let layout = Layout::new(&options.root)?;
     let logger = Logger::new(layout.log_path(), options.quiet);
     let mut reporter =
         Reporter::new(&layout.root, None, logger).with_request_id(options.request_id.clone());
-    reporter.set("preparing", "正在准备更新。", None);
+    reporter.report("preparing", "status.preparing", &[], None);
     let result = install_inner(options, &layout, &mut reporter);
-    match &result {
-        Ok(report) => {
-            reporter.finish("installed", format!("已更新到 {}。", report.version), None);
-        }
-        Err(error) => {
-            let state = if error.kind == crate::util::ErrorKind::Blocked {
-                "blocked"
-            } else {
-                "failed"
-            };
-            reporter.finish(state, error.user.clone(), Some(error.detail.clone()));
-        }
+    // install_stage already reports success, including any relaunch failure.
+    if let Err(error) = &result {
+        let state = if error.kind == crate::util::ErrorKind::Blocked {
+            "blocked"
+        } else {
+            "failed"
+        };
+        reporter.report(state, error.message_id, &[], Some(error.detail.clone()));
     }
     result
 }
@@ -165,27 +161,27 @@ fn install_inner(
     let target_version = normalize_tag(&options.tag);
     if crate::util::version_parts(&target_version).is_none() {
         return Err(Failure::failed(
-            "更新版本号无效。",
+            "error.update_version",
             format!("tag {:?}", options.tag),
         ));
     }
     match compare_versions(&target_version, &current_version) {
         Some(std::cmp::Ordering::Equal) => {
             return Err(Failure::blocked(
-                "已经是最新版本。",
+                "error.latest",
                 format!("installed {current_version}"),
             ))
         }
         Some(std::cmp::Ordering::Less) => {
             return Err(Failure::blocked(
-                "自动更新不支持降级；如需回退请使用回滚功能。",
+                "error.downgrade",
                 format!("installed {current_version}, target {target_version}"),
             ))
         }
         Some(std::cmp::Ordering::Greater) => {}
         None => {
             return Err(Failure::blocked(
-                "无法识别当前安装版本，自动更新已停止。",
+                "error.unknown_version",
                 format!("installed version {current_version:?}"),
             ))
         }
@@ -194,9 +190,10 @@ fn install_inner(
         "install {} -> {} on {platform} (repository {})",
         current_version, target_version, options.repository
     ));
-    reporter.set(
+    reporter.report(
         "preparing",
-        format!("准备从 {current_version} 更新到 {target_version}。"),
+        "status.upgrade",
+        &[&current_version, &target_version],
         None,
     );
     let staging = prepare_staging(layout)?;
@@ -238,7 +235,7 @@ fn install_stage(
     let downloads = staging.join("downloads");
     ensure_dir(&downloads)?;
 
-    reporter.set("downloading", "正在获取 Release 元数据。", None);
+    reporter.report("downloading", "status.release", &[], None);
     let manifest_bytes = fetch_metadata(
         fetcher.as_ref(),
         "manifest.json",
@@ -249,7 +246,7 @@ fn install_stage(
     manifest.check_identity(&options.repository, &options.tag)?;
     if manifest.version != target_version {
         return Err(Failure::failed(
-            "Release 版本与请求不一致。",
+            "error.requested_version",
             format!("manifest {}, requested {target_version}", manifest.version),
         ));
     }
@@ -257,7 +254,7 @@ fn install_stage(
     let asset = expected_asset_name(target_version, platform)?;
     if platform_entry.asset != asset {
         return Err(Failure::failed(
-            "Release 资产名与当前平台不一致。",
+            "error.asset_platform",
             format!("manifest {:?}, expected {asset:?}", platform_entry.asset),
         ));
     }
@@ -269,13 +266,13 @@ fn install_stage(
     if let Some(format) = &platform_entry.format {
         if format != expected_format {
             return Err(Failure::failed(
-                "Release 资产格式与当前平台不一致。",
+                "error.format_platform",
                 format!("manifest format {format:?}, expected {expected_format:?}"),
             ));
         }
     }
 
-    reporter.set("downloading", "正在获取 SHA256SUMS。", None);
+    reporter.report("downloading", "status.sums", &[], None);
     let sums_bytes = fetch_metadata(
         fetcher.as_ref(),
         "SHA256SUMS",
@@ -283,20 +280,20 @@ fn install_stage(
         MAX_METADATA_BYTES,
     )?;
     let sums_text = std::str::from_utf8(&sums_bytes)
-        .map_err(|error| Failure::failed("SHA256SUMS 不是有效的 UTF-8。", format!("{error}")))?;
+        .map_err(|error| Failure::failed("error.sums_utf", format!("{error}")))?;
     let sums = parse_sha256sums(sums_text)?;
     let manifest_hash = sha256_of(&manifest_bytes);
     match sums.get("manifest.json") {
         Some(expected) if expected.eq_ignore_ascii_case(&manifest_hash) => {}
         Some(expected) => {
             return Err(Failure::failed(
-                "Release 清单校验失败，更新已中止。",
+                "error.manifest_check",
                 format!("manifest.json sha256 {manifest_hash}, SHA256SUMS {expected}"),
             ))
         }
         None => {
             return Err(Failure::failed(
-                "SHA256SUMS 缺少 manifest.json。",
+                "error.sums_manifest",
                 "incomplete release metadata",
             ))
         }
@@ -305,7 +302,7 @@ fn install_stage(
         Some(expected) if expected.eq_ignore_ascii_case(&platform_entry.sha256) => {}
         Some(expected) => {
             return Err(Failure::failed(
-                "Release 元数据中的安装包校验和不一致。",
+                "error.sums_disagree",
                 format!(
                     "{}: manifest {}, SHA256SUMS {expected}",
                     platform_entry.asset, platform_entry.sha256
@@ -314,19 +311,16 @@ fn install_stage(
         }
         None => {
             return Err(Failure::failed(
-                "SHA256SUMS 缺少安装包校验和。",
+                "error.sums_package",
                 platform_entry.asset.to_string(),
             ))
         }
     }
 
-    reporter.set(
+    reporter.report(
         "downloading",
-        format!(
-            "正在下载 {}（{}）。",
-            platform_entry.asset,
-            human_size(platform_entry.size)
-        ),
+        "status.asset",
+        &[&platform_entry.asset, &human_size(platform_entry.size)],
         None,
     );
     let archive_path = downloads.join(&platform_entry.asset);
@@ -336,20 +330,20 @@ fn install_stage(
         MAX_ARCHIVE_BYTES,
         &mut |done, total| reporter.progress(done, total),
     )?;
-    reporter.set("verifying", "正在校验下载的安装包。", None);
+    reporter.report("verifying", "status.verify", &[], None);
     verify_downloaded(
         &archive_path,
         &platform_entry.sha256,
         Some(platform_entry.size),
     )?;
 
-    reporter.set("verifying", "正在检查安装包结构。", None);
+    reporter.report("verifying", "status.structure", &[], None);
     let package_parent = staging.join("package");
     let top = archive::extract_package(&archive_path, &package_parent, target_version, platform)?;
     archive::verify_package_tree(&top, &manifest, platform, &platform_entry.asset)?;
 
-    reporter.set("ready", "更新已下载并校验。", None);
-    reporter.set("staging", "正在准备新版本与用户配置。", None);
+    reporter.report("ready", "status.ready", &[], None);
+    reporter.report("staging", "status.stage", &[], None);
     let current_portable = layout.root.join("portable_config");
     let staged_portable = top.join("portable_config");
     let old_state = State::load(&current_portable)?;
@@ -399,7 +393,7 @@ fn install_stage(
     }
 
     if options.wait_pid != 0 {
-        reporter.set("waiting", "等待播放器退出后安装更新。", None);
+        reporter.report("waiting", "status.wait_install", &[], None);
         wait_for_swap_exit(
             layout,
             options.wait_pid,
@@ -414,7 +408,7 @@ fn install_stage(
     let recheck = read_install_version(&layout.root, platform)?;
     if recheck != current_version {
         return Err(Failure::blocked(
-            "安装目录在更新过程中发生了变化，更新已停止。",
+            "error.root_changed",
             format!("expected {current_version}, found {recheck}"),
         ));
     }
@@ -422,10 +416,10 @@ fn install_stage(
     // mpv and scripts can write their final playback state during shutdown.
     preserve_runtime(&current_portable, &staged_portable)?;
     copy_log_to_staged(layout, &staged_portable);
-    reporter.set("installing", "正在替换安装目录。", None);
+    reporter.report("installing", "status.swap", &[], None);
     perform_swap(layout, &top)?;
     let _ = remove_dir_all_retry(staging);
-    reporter.finish("installed", format!("已更新到 {target_version}。"), None);
+    reporter.report("installed", "status.installed", &[target_version], None);
 
     let should_relaunch = match options.relaunch {
         RelaunchPolicy::Yes => true,
@@ -438,11 +432,7 @@ fn install_stage(
             Ok(()) => relaunched = true,
             Err(error) => {
                 warnings.push(error.user.clone());
-                reporter.finish(
-                    "installed",
-                    "更新已安装，请手动启动播放器。",
-                    Some(error.detail),
-                );
+                reporter.report("installed", "status.manual", &[], Some(error.detail));
             }
         }
     }
@@ -457,7 +447,7 @@ fn install_stage(
 fn detect_platform(root: &Path, requested: Option<&str>) -> Result<&'static str> {
     if std::env::consts::ARCH != "x86_64" {
         return Err(Failure::blocked(
-            "当前 CPU 架构不受支持。",
+            "error.cpu",
             format!("arch {}", std::env::consts::ARCH),
         ));
     }
@@ -467,20 +457,20 @@ fn detect_platform(root: &Path, requested: Option<&str>) -> Result<&'static str>
         ("linux-x64", "mpv-playkit")
     } else {
         return Err(Failure::blocked(
-            "当前操作系统不受支持。",
+            "error.os",
             std::env::consts::OS.to_string(),
         ));
     };
     if !root.join(marker).is_file() {
         return Err(Failure::blocked(
-            "无法识别 PlayKit 安装目录。",
+            "error.root_invalid",
             format!("{} is missing", root.join(marker).display()),
         ));
     }
     if let Some(requested) = requested {
         if requested != platform {
             return Err(Failure::blocked(
-                "平台参数与当前系统不一致。",
+                "error.platform_arg",
                 format!("requested {requested}, running {platform}"),
             ));
         }
@@ -492,20 +482,20 @@ fn read_install_version(root: &Path, platform: &str) -> Result<String> {
     let path = root.join("playkit-version.json");
     let data = fs::read(&path).map_err(|error| {
         Failure::blocked(
-            "当前安装缺少版本信息。",
+            "error.version_missing",
             format!("{}: {error}", path.display()),
         )
     })?;
     let info = crate::manifest::VersionInfo::parse(&data, "playkit-version.json")?;
     if info.platform != platform {
         return Err(Failure::blocked(
-            "当前安装的平台与系统不一致。",
+            "error.platform_mismatch",
             format!("{} says {}", path.display(), info.platform),
         ));
     }
     if !crate::util::is_safe_version_label(&info.version) {
         return Err(Failure::blocked(
-            "当前安装的版本号无效。",
+            "error.version_invalid",
             format!("{}: {:?}", path.display(), info.version),
         ));
     }
@@ -518,10 +508,10 @@ fn read_inventory(root: &Path) -> Result<Option<Inventory>> {
         return Ok(None);
     }
     let inventory: Inventory = read_optional_json(&path)?
-        .ok_or_else(|| Failure::failed("读取安装包清单失败。", format!("{}", path.display())))?;
+        .ok_or_else(|| Failure::failed("error.manifest_read", format!("{}", path.display())))?;
     if inventory.schema != 1 {
         return Err(Failure::failed(
-            "安装包清单版本不受支持。",
+            "error.manifest_version",
             format!("{}: schema {}", path.display(), inventory.schema),
         ));
     }
@@ -598,10 +588,7 @@ fn capture_user_edits(
                 }
             }
             if !migration_warned {
-                warnings.push(
-                    "旧安装没有配置基线，无法区分官方变更与用户修改；已备份原配置并使用新版本官方配置。"
-                        .to_string(),
-                );
+                warnings.push(tr("warning.migration", &[]));
                 migration_warned = true;
             }
             continue;
@@ -612,7 +599,7 @@ fn capture_user_edits(
                 continue;
             }
             UnmanagedPolicy::Discard => {
-                warnings.push(format!("检测到未托管的配置修改，已按设置忽略：{target}"));
+                warnings.push(tr("warning.discard", &[&target]));
                 continue;
             }
             UnmanagedPolicy::Capture => {}
@@ -639,9 +626,7 @@ fn capture_user_edits(
             }
         }
         if captured_patch.is_empty() {
-            warnings.push(format!(
-                "{target}: 检测到格式变化，但没有可表达的配置意图；原文件已备份。"
-            ));
+            warnings.push(tr("warning.format", &[&target]));
             continue;
         }
         captured.insert(target, captured_patch);
@@ -649,7 +634,7 @@ fn capture_user_edits(
 
     if !conflicts.is_empty() {
         return Err(Failure::blocked(
-            "检测到配置文件存在未托管修改，更新已停止。",
+            "error.unmanaged",
             format!(
                 "changed configs: {} (use --unmanaged capture or discard)",
                 conflicts.join(", ")
@@ -838,12 +823,9 @@ fn compact_auto_items(items: Vec<PatchItem>, kind: crate::config::ConfigKind) ->
 fn ensure_user_data_dir(portable: &Path) -> Result<()> {
     let path = portable.join(USER_DATA_DIR);
     match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            Err(Failure::blocked(
-                "用户数据目录不是普通目录，更新已停止。",
-                format!("{}", path.display()),
-            ))
-        }
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => Err(
+            Failure::blocked("error.data_dir", format!("{}", path.display())),
+        ),
         Ok(_) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => ensure_dir(&path),
         Err(error) => Err(io_context(&format!("stat {}", path.display()), error)),
@@ -889,7 +871,7 @@ fn runtime_path_exists(path: &Path, directory: bool) -> Result<bool> {
     let linked = metadata.is_symlink();
     if linked || (directory && !metadata.is_dir()) || (!directory && !metadata.is_file()) {
         return Err(Failure::blocked(
-            "播放状态路径类型不匹配或指向链接，操作已停止。",
+            "error.runtime_path",
             path.display().to_string(),
         ));
     }
@@ -966,7 +948,7 @@ fn preserve_user_config(
     }
 
     let Some(new_inventory) = new_inventory else {
-        warnings.push("更新包缺少 playkit-inventory.json，跳过非官方文件的自动迁移。".to_string());
+        warnings.push(tr("warning.no_inventory", &[]));
         return Ok(());
     };
     let old_files: BTreeSet<String> = old_inventory
@@ -1002,7 +984,7 @@ fn preserve_user_config(
             let metadata = fs::symlink_metadata(&path)
                 .map_err(|error| io_context(&format!("stat {}", path.display()), error))?;
             if metadata.file_type().is_symlink() {
-                warnings.push(format!("跳过符号链接：{relative}"));
+                warnings.push(tr("warning.link", &[&relative]));
                 continue;
             }
             if metadata.is_dir() {
@@ -1032,23 +1014,26 @@ fn preserve_user_config(
                     // an identical copy is not a conflict.
                     continue;
                 }
-                warnings.push(format!("保留非官方文件时发生同名冲突，已跳过：{relative}"));
+                warnings.push(tr("warning.conflict", &[&relative]));
                 continue;
             }
             copied = copied.saturating_add(metadata.len());
             if copied > MAX_PRESERVED_BYTES {
                 return Err(Failure::blocked(
-                    "非官方文件过多，更新已停止。",
+                    "error.unofficial_limit",
                     format!("more than {MAX_PRESERVED_BYTES} bytes under portable_config"),
                 ));
             }
             copy_file(&path, &destination)?;
-            warnings.push(format!(
-                "保留了非官方文件：{relative} -> {}",
-                destination
-                    .strip_prefix(staged_portable)
-                    .unwrap_or(&destination)
-                    .display()
+            warnings.push(tr(
+                "warning.preserved",
+                &[
+                    &relative,
+                    &destination
+                        .strip_prefix(staged_portable)
+                        .unwrap_or(&destination)
+                        .to_string_lossy(),
+                ],
             ));
         }
     }
@@ -1075,21 +1060,21 @@ fn install_user_assets(
     let (scripts, scripts_changed) = copy_user_tree(
         &user.join("scripts"),
         &portable.join("scripts"),
-        "用户脚本",
+        "warning.script",
         scripts,
         warnings,
     )?;
     let (fonts, fonts_changed) = copy_user_tree(
         &user.join("fonts"),
         &portable.join("fonts"),
-        "用户字体",
+        "warning.font",
         fonts,
         warnings,
     )?;
     let (script_opts, script_opts_changed) = copy_user_tree(
         &user.join("script-opts"),
         &portable.join("script-opts"),
-        "用户 script-opts",
+        "warning.opts",
         script_opts,
         warnings,
     )?;
@@ -1115,10 +1100,15 @@ fn remove_stale_user_assets(
     };
     let mut changed = false;
     for (label, directory, previous, current) in [
-        ("用户脚本", "scripts", &state.user_scripts, &assets.scripts),
-        ("用户字体", "fonts", &state.user_fonts, &assets.fonts),
         (
-            "用户 script-opts",
+            "warning.script",
+            "scripts",
+            &state.user_scripts,
+            &assets.scripts,
+        ),
+        ("warning.font", "fonts", &state.user_fonts, &assets.fonts),
+        (
+            "warning.opts",
             "script-opts",
             &state.user_script_opts,
             &assets.script_opts,
@@ -1132,10 +1122,7 @@ fn remove_stale_user_assets(
             let relative_path = match crate::util::relative_path(relative) {
                 Ok(path) => path,
                 Err(error) => {
-                    warnings.push(format!(
-                        "忽略不安全的用户资源记录：{relative}（{}）",
-                        error.detail
-                    ));
+                    warnings.push(tr("warning.unsafe", &[relative, &error.detail]));
                     continue;
                 }
             };
@@ -1146,12 +1133,15 @@ fn remove_stale_user_assets(
             match fs::remove_file(&path) {
                 Ok(()) => {
                     changed = true;
-                    warnings.push(format!("已移除{label}的旧副本：{}", path.display()));
+                    warnings.push(tr(
+                        "warning.removed",
+                        &[&tr(label, &[]), &path.to_string_lossy()],
+                    ));
                 }
                 Err(error) => {
-                    warnings.push(format!(
-                        "无法移除{label}的旧副本 {}：{error}",
-                        path.display()
+                    warnings.push(tr(
+                        "warning.remove_failed",
+                        &[&tr(label, &[]), &path.to_string_lossy(), &error.to_string()],
                     ));
                     continue;
                 }
@@ -1201,7 +1191,10 @@ fn copy_user_tree(
             let metadata = fs::symlink_metadata(&path)
                 .map_err(|error| io_context(&format!("stat {}", path.display()), error))?;
             if metadata.file_type().is_symlink() {
-                warnings.push(format!("{label}中的符号链接已跳过：{}", path.display()));
+                warnings.push(tr(
+                    "warning.asset_link",
+                    &[&tr(label, &[]), &path.to_string_lossy()],
+                ));
                 continue;
             }
             if metadata.is_dir() {
@@ -1242,7 +1235,11 @@ fn copy_user_tree(
                     continue;
                 }
                 return Err(Failure::blocked(
-                    format!("{label}与官方文件同名，更新已停止。"),
+                    match destination.file_name().and_then(|v| v.to_str()) {
+                        Some("fonts") => "error.conflict_font",
+                        Some("scripts") => "error.conflict_script",
+                        _ => "error.conflict_opts",
+                    },
                     format!("{} conflicts with {}", path.display(), target.display()),
                 ));
             }
@@ -1282,7 +1279,7 @@ fn apply_patches(
     let mut plans = Vec::new();
     for target in targets {
         let Some(kind) = managed_kind(&target) else {
-            warnings.push(format!("忽略无法识别的 patch 目标：{target}"));
+            warnings.push(tr("warning.target", &[&target]));
             continue;
         };
         let config_path = portable.join(&target);
@@ -1392,7 +1389,7 @@ fn warn_unknown_patch_files(user_dir: &Path, warnings: &mut Vec<String>) -> Resu
                     continue;
                 };
                 if managed_kind(target).is_none() {
-                    warnings.push(format!("忽略未知目标的 patch：{}", path.display()));
+                    warnings.push(tr("warning.patch", &[&path.to_string_lossy()]));
                 }
             }
         }
@@ -1485,15 +1482,16 @@ pub fn capture(options: &CaptureOptions) -> Result<CaptureReport> {
     let layout = Layout::new(&options.root)?;
     let logger = Logger::new(layout.log_path(), options.quiet);
     let mut reporter = Reporter::new(&layout.root, None, logger);
-    reporter.set("capturing", "正在捕获用户配置修改。", None);
+    reporter.report("capturing", "status.capture", &[], None);
     let result = capture_inner(options, &layout);
     match &result {
-        Ok(report) => reporter.finish(
+        Ok(report) => reporter.report(
             "captured",
-            format!("已捕获 {} 个配置文件的用户修改。", report.targets.len()),
+            "status.captured",
+            &[&report.targets.len().to_string()],
             None,
         ),
-        Err(error) => reporter.finish("failed", error.user.clone(), Some(error.detail.clone())),
+        Err(error) => reporter.report("failed", error.message_id, &[], Some(error.detail.clone())),
     }
     result
 }
@@ -1509,7 +1507,7 @@ fn capture_inner(options: &CaptureOptions, layout: &Layout) -> Result<CaptureRep
         || portable.join(".playkit").join("generated").is_dir();
     if !has_baseline {
         return Err(Failure::blocked(
-            "没有可用的历史基线，无法安全判断用户修改。",
+            "error.no_baseline",
             "missing .playkit state; reinstall this version once to create a baseline",
         ));
     }
@@ -1603,18 +1601,14 @@ pub fn repair(options: &RepairOptions) -> Result<RepairReport> {
         return result;
     }
     let mut reporter = Reporter::new(&layout.root, None, logger);
-    reporter.set("repairing", "正在重新应用配置 patch。", None);
+    reporter.report("repairing", "status.repair", &[], None);
     let result = repair_inner(options, &layout);
     match &result {
         Ok(report) if !report.repaired => {
-            reporter.finish("up-to-date", "配置 patch 无需重新应用。", None)
+            reporter.report("up-to-date", "status.unchanged", &[], None)
         }
-        Ok(_) => reporter.finish(
-            "repaired",
-            "配置 patch 已重新应用；重启播放器后生效。",
-            None,
-        ),
-        Err(error) => reporter.finish("failed", error.user.clone(), Some(error.detail.clone())),
+        Ok(_) => reporter.report("repaired", "status.repaired", &[], None),
+        Err(error) => reporter.report("failed", error.message_id, &[], Some(error.detail.clone())),
     }
     result
 }
@@ -1651,7 +1645,7 @@ fn repair_inner(options: &RepairOptions, layout: &Layout) -> Result<RepairReport
         }
         None => {
             return Err(Failure::blocked(
-                "另一个更新正在进行，请稍后重试。",
+                "error.busy",
                 format!("{}: lock is held", layout.lock_path().display()),
             ))
         }
@@ -1693,13 +1687,13 @@ fn repair_inner(options: &RepairOptions, layout: &Layout) -> Result<RepairReport
             copy_file(&config_path, &backup)?;
             if !options.assume_official {
                 return Err(Failure::blocked(
-                    "配置存在未托管修改，repair 已停止。",
+                    "error.repair_unmanaged",
                     format!(
                         "{target}: use --assume-official after backing it up, or run capture first"
                     ),
                 ));
             }
-            warnings.push(format!("repair 前已备份未托管修改：{target}"));
+            warnings.push(tr("warning.backup", &[target]));
         }
     }
     let mut assets = install_user_assets(&portable, old_state.as_ref(), &mut warnings)?;
@@ -1800,11 +1794,11 @@ pub fn rollback(options: &RollbackOptions) -> Result<()> {
     let logger = Logger::new(layout.log_path(), options.quiet);
     let mut reporter =
         Reporter::new(&layout.root, None, logger).with_request_id(options.request_id.clone());
-    reporter.set("rolling-back", "正在回滚到上一个版本。", None);
+    reporter.report("rolling-back", "status.rollback", &[], None);
     let result = rollback_inner(options, &layout, &mut reporter);
     match &result {
-        Ok(()) => reporter.finish("rolled-back", "已回滚到上一个版本。", None),
-        Err(error) => reporter.finish("failed", error.user.clone(), Some(error.detail.clone())),
+        Ok(()) => reporter.report("rolled-back", "status.restored", &[], None),
+        Err(error) => reporter.report("failed", error.message_id, &[], Some(error.detail.clone())),
     }
     result
 }
@@ -1824,7 +1818,7 @@ fn wait_for_swap_exit(
         let ack = fs::read_to_string(&path).ok();
         if request_id.is_none() || ack.as_deref() != request_id {
             return Err(Failure::blocked(
-                "播放器未确认本次退出，未替换安装目录。请重试。",
+                "error.exit_ack",
                 "missing or mismatched player exit acknowledgement",
             ));
         }
@@ -1844,12 +1838,7 @@ fn validate_rollback_backup(layout: &Layout, platform: &str) -> Result<()> {
     };
     for relative in paths {
         let path = layout.previous.join(relative);
-        let invalid = || {
-            Failure::blocked(
-                "备份中的播放器入口缺失或损坏，未执行回滚。",
-                path.display().to_string(),
-            )
-        };
+        let invalid = || Failure::blocked("error.backup_player", path.display().to_string());
         // The bundled Linux launcher may use internal AppDir links. Allow
         // those, but not a target outside the validated backup directory.
         let resolved = fs::canonicalize(&path).map_err(|_| invalid())?;
@@ -1900,7 +1889,7 @@ fn rollback_inner(
     let platform = detect_platform(&layout.root, None)?;
     validate_rollback_backup(layout, platform)?;
     if options.wait_pid != 0 {
-        reporter.set("waiting", "等待播放器退出后回滚。", None);
+        reporter.report("waiting", "status.wait_rollback", &[], None);
         wait_for_swap_exit(
             layout,
             options.wait_pid,
@@ -1910,7 +1899,7 @@ fn rollback_inner(
         )?;
     }
     validate_rollback_backup(layout, platform)?;
-    reporter.set("rolling-back", "正在交换安装目录。", None);
+    reporter.report("rolling-back", "status.exchange", &[], None);
     // Carry the current playback state into the previous package before
     // restoring it, using the same rules as an install.
     let current_portable = layout.root.join("portable_config");
@@ -1918,10 +1907,9 @@ fn rollback_inner(
     preserve_runtime(&current_portable, &previous_portable)?;
     let recovery_path = perform_rollback(layout)?;
     if let Some(recovery) = &recovery_path {
-        reporter.logger().warn(format!(
-            "无法将回滚前的安装移动到 .previous，已保留在 {}",
-            recovery.display()
-        ));
+        reporter
+            .logger()
+            .warn(tr("warning.recovery", &[&recovery.to_string_lossy()]));
     }
     let should_relaunch = match options.relaunch {
         RelaunchPolicy::Yes => true,
@@ -1929,12 +1917,8 @@ fn rollback_inner(
         RelaunchPolicy::Auto => options.wait_pid != 0,
     };
     if should_relaunch {
-        relaunch(layout, platform).map_err(|error| {
-            Failure::failed(
-                "已恢复备份，但播放器未能启动。回滚前的版本仍已保留。",
-                error.detail,
-            )
-        })?;
+        relaunch(layout, platform)
+            .map_err(|error| Failure::failed("error.rollback_launch", error.detail))?;
     }
     Ok(())
 }
@@ -1946,13 +1930,13 @@ pub fn verify_install(root: &Path) -> Result<Vec<String>> {
     let portable = layout.root.join("portable_config");
     let state = State::load(&portable)?.ok_or_else(|| {
         Failure::failed(
-            "安装状态缺失。",
+            "error.install_missing",
             format!("{}", state_path(&portable).display()),
         )
     })?;
     if state.installed_version != version {
         return Err(Failure::failed(
-            "安装状态版本与 playkit-version.json 不一致。",
+            "error.install_version",
             format!("{} != {version}", state.installed_version),
         ));
     }
@@ -1960,12 +1944,12 @@ pub fn verify_install(root: &Path) -> Result<Vec<String>> {
     for (target, expected) in &state.generated {
         let path = portable.join(target);
         if !path.is_file() {
-            warnings.push(format!("配置文件缺失：{target}"));
+            warnings.push(tr("warning.config_missing", &[target]));
             continue;
         }
         let actual = sha256_file(&path)?;
         if &actual != expected {
-            warnings.push(format!("配置文件哈希与安装状态不一致：{target}"));
+            warnings.push(tr("warning.config_hash", &[target]));
         }
         if managed_kind(target).is_some() {
             ConfigDoc::read(&path, managed_kind(target).unwrap())?;
@@ -1973,12 +1957,12 @@ pub fn verify_install(root: &Path) -> Result<Vec<String>> {
     }
     for target in state.user_scripts.iter().map(|s| format!("scripts/{s}")) {
         if !portable.join(&target).is_file() {
-            warnings.push(format!("用户脚本未安装：{target}"));
+            warnings.push(tr("warning.script_missing", &[&target]));
         }
     }
     for target in state.user_fonts.iter().map(|s| format!("fonts/{s}")) {
         if !portable.join(&target).is_file() {
-            warnings.push(format!("用户字体未安装：{target}"));
+            warnings.push(tr("warning.font_missing", &[&target]));
         }
     }
     Ok(warnings)

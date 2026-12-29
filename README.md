@@ -19,8 +19,8 @@ profiles、截图、yt-dlp 在线播放和播放器内更新检测。所有历�
 
 - mpv（Windows: shinchiro 构建；Linux: pkgforge-dev AppImage）
 - yt-dlp
-- uosc（Linux 构建时仅对 `main.lua` 应用自动 UI 缩放补丁；Windows 额外安装原创触控模块，并在构建时对 `main.lua`、`lib/cursor.lua`、`elements/Element.lua`、`elements/Elements.lua`、`elements/Timeline.lua` 应用 Windows 触控补丁，其余文件保持上游）与
-  LXGW WenKai Mono Lite 字体
+- uosc 与 LXGW WenKai Mono Lite 字体。两个平台都应用自动缩放与[界面语言补丁](docs/i18n.md)，
+  Windows 另有触控模块和触控补丁
 - 播放器配置、profiles、按键菜单与原创本地脚本
 - Windows 原生触控：掌机/触屏上第一指即预览横滑进度，支持触控控件/菜单、双击、长按临时倍速、双指缩放平移与触控锁，真实鼠标/触控板输入自动恢复桌面交互；Linux 产物完全不包含（见 [docs/windows-touch.md](docs/windows-touch.md)）
 - 构建时从真正上游下载并校验的 GLSL 着色器：Anime4K v4/GAN、ACNet/ARNet、
@@ -57,7 +57,7 @@ CC BY-NC-SA 4.0，k7/QCOM/ESPCN/LUT/Shadertoy 等来源或授权不明）。这�
 播放历史与书签直接复用 [Eisa01/mpv-scripts](https://github.com/Eisa01/mpv-scripts)
 的 SimpleHistory / SimpleBookmark，版权归 Eisa AlAwadhi 所有，许可证为
 BSD-2-Clause；完整许可证文本随包放在 `licenses/eisa01-mpv-scripts/LICENSE`。
-本项目未修改上游脚本源码，只添加了 `script-opts` 选项覆盖。
+构建时校验原件后应用[列表与提示翻译补丁](docs/history-i18n.md)，保留原有日志格式与分组。
 
 动态裁切直接复用 [Ashyni/mpv-scripts](https://github.com/Ashyni/mpv-scripts) 的
 `dynamic-crop.lua`（MIT）。它是 dyphire/mpv-config 中同名脚本的原始上游，构建时
@@ -92,6 +92,23 @@ BSD-2-Clause；完整许可证文本随包放在 `licenses/eisa01-mpv-scripts/LI
 
 `portable_config/` 是完整配置目录。第三方组件的许可证原文位于包内 `licenses/`，
 `licenses/INDEX.json` 记录每个文件的来源和 SHA-256。
+
+### 界面语言 / Language
+
+每个平台的便携包都含简体中文、繁體中文、English 和日本語。默认每次启动跟随
+当前用户的显示语言，无法匹配时用英语。右键或触控打开菜单，选择 **工具 → 界面语言 / Language**。
+`Ctrl+右键` 的原生菜单也有同一入口。勾选表示当前会话的设置，Auto 旁显示识别结果。
+选择后请在方便时重启播放器。切换不会中断播放，也不会改变音轨、字幕或在线字幕检索偏好。
+
+本次启动参数优先于已保存的选择，其次依次使用系统语言和英语。
+`--script-opts-append=playkit-language=ja` 仅本次使用日语，可选
+`auto`、`zh-Hans`、`zh-Hant`、`en`、`ja`。临时传入 `auto` 会忽略已保存的选择。
+要恢复自动识别，选「跟随系统 / Auto」或删除 `portable_config/user/data/language.txt` 后重启。
+
+**English quick start** — Right-click → **Tools → Language**. Look for **Language** even
+in another locale. Choose **English** or **Auto**, then restart mpv. To start in English
+once, run `mpv.exe --script-opts-append=playkit-language=en` (Linux uses `./mpv-playkit`).
+Auto checks the current user's display language on every launch and falls back to English.
 
 <a name="guide-3"></a>
 

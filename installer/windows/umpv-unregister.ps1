@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
     mpv PlayKit - remove umpv associations written by umpv-register.ps1.
 
@@ -12,6 +12,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'language.ps1')
 $script:ProgId = 'mpv-playkit.umpv'
 $script:PackageRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $InstallDir) { $InstallDir = $script:PackageRoot }
@@ -79,4 +80,4 @@ Remove-KeyIfPresent 'HKCU:\Software\Classes\Applications\umpv.exe'
 Remove-KeyIfPresent 'HKCU:\Software\Classes\mpv-playkit.umpv'
 Remove-KeyIfPresent 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\umpv.exe'
 
-Write-Log 'umpv associations removed for the current user.'
+Write-Log (Get-PlayKitText 'umpv_removed')

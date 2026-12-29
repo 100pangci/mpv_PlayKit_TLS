@@ -15,6 +15,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'language.ps1')
 $script:ProgId = 'mpv-playkit'
 $script:InstallDir = [IO.Path]::GetFullPath(
     (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
@@ -70,7 +71,7 @@ function Remove-OwnedAppPath {
             Remove-Item -LiteralPath $key -Recurse -Force
         }
     } catch {
-        Write-Log "跳过 App Paths\$Name：$($_.Exception.Message)"
+        Write-Log (Get-PlayKitText 'skip_path' $Name $_.Exception.Message)
     }
 }
 
@@ -132,7 +133,7 @@ function Remove-Integration {
             } catch {
                 # Protected keys are left untouched; the registration simply never
                 # existed for them.
-                Write-Log "跳过 .$ext：$($_.Exception.Message)"
+                Write-Log (Get-PlayKitText 'skip_ext' $ext $_.Exception.Message)
             }
         }
         try {
@@ -178,11 +179,11 @@ function Test-CopyInstall {
     # recorded a copy at this exact path. Never unregister a different copy.
     $entry = Get-ItemProperty -LiteralPath $script:UninstallKey -ErrorAction SilentlyContinue
     if (-not $entry.InstallLocation) {
-        throw '当前用户没有注册 mpv PlayKit，无需卸载。'
+        throw (Get-PlayKitText 'unregistered')
     }
     $registered = [IO.Path]::GetFullPath($entry.InstallLocation)
     if ($registered.TrimEnd('\') -ine $script:InstallDir.TrimEnd('\')) {
-        throw "请从已注册的目录卸载 mpv PlayKit：$registered"
+        throw (Get-PlayKitText 'wrong_path' $registered)
     }
     return ($entry.InstallMode -eq 'Copy' -and
         $script:InstallDir -ne [IO.Path]::GetPathRoot($script:InstallDir))
@@ -195,19 +196,19 @@ function Uninstall-PlayKit {
     $running = @()
     if ($removeFiles) { $running = @(Get-RunningMpv) }
     if ($running.Count -gt 0) {
-        Write-Log '正在关闭 mpv PlayKit...'
+        Write-Log (Get-PlayKitText 'closing')
         $running | Stop-Process -Force
         Start-Sleep -Milliseconds 500
     }
 
-    Write-Log '正在移除快捷方式与注册表项...'
+    Write-Log (Get-PlayKitText 'removing')
     Remove-Integration -Extensions (Get-MediaExtensions)
 
     if ($removeFiles) {
-        Write-Log '正在删除文件...'
+        Write-Log (Get-PlayKitText 'deleting')
         Remove-Files -KeepData $KeepData
     }
-    Write-Log '卸载完成。'
+    Write-Log (Get-PlayKitText 'removed')
 }
 
 function Show-Gui {
@@ -216,16 +217,18 @@ function Show-Gui {
     [System.Windows.Forms.Application]::EnableVisualStyles()
 
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = '卸载 mpv PlayKit'
+    $form.Text = (Get-PlayKitText 'remove_title')
     $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
     $form.MaximizeBox = $false
     $form.MinimizeBox = $false
     $form.ClientSize = New-Object System.Drawing.Size(520, 190)
+    $form.AutoScaleDimensions = New-Object System.Drawing.SizeF(96, 96)
+    $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
     $form.Font = [System.Drawing.SystemFonts]::MessageBoxFont
 
     $label = New-Object System.Windows.Forms.Label
-    $label.Text = "将卸载以下位置的 mpv PlayKit：`n$($script:InstallDir)"
+    $label.Text = (Get-PlayKitText 'remove_path' $script:InstallDir)
     $label.UseMnemonic = $false
     $label.Location = New-Object System.Drawing.Point(16, 16)
     $label.Size = New-Object System.Drawing.Size(488, 44)
@@ -233,35 +236,35 @@ function Show-Gui {
 
     $copyInstall = Test-CopyInstall
     $keepBox = New-Object System.Windows.Forms.CheckBox
-    $keepBox.Text = '保留 portable_config（配置、脚本选项与个人数据）'
+    $keepBox.Text = (Get-PlayKitText 'keep')
     $keepBox.Location = New-Object System.Drawing.Point(16, 72)
     $keepBox.AutoSize = $true
     if ($copyInstall) {
         $form.Controls.Add($keepBox)
     } else {
         $notice = New-Object System.Windows.Forms.Label
-        $notice.Text = '仅移除快捷方式和系统注册。播放器、配置及目录中的其他文件都会保留。'
+        $notice.Text = (Get-PlayKitText 'keep_all')
         $notice.Location = New-Object System.Drawing.Point(16, 72)
         $notice.Size = New-Object System.Drawing.Size(488, 48)
         $form.Controls.Add($notice)
     }
 
     $uninstall = New-Object System.Windows.Forms.Button
-    $uninstall.Text = '卸载'
-    $uninstall.Location = New-Object System.Drawing.Point(344, 136)
-    $uninstall.Size = New-Object System.Drawing.Size(76, 32)
+    $uninstall.Text = (Get-PlayKitText 'remove')
+    $uninstall.Location = New-Object System.Drawing.Point(260, 136)
+    $uninstall.Size = New-Object System.Drawing.Size(126, 32)
     $form.Controls.Add($uninstall)
 
     $cancel = New-Object System.Windows.Forms.Button
-    $cancel.Text = '取消'
-    $cancel.Location = New-Object System.Drawing.Point(428, 136)
-    $cancel.Size = New-Object System.Drawing.Size(76, 32)
+    $cancel.Text = (Get-PlayKitText 'cancel')
+    $cancel.Location = New-Object System.Drawing.Point(394, 136)
+    $cancel.Size = New-Object System.Drawing.Size(110, 32)
     $cancel.Add_Click({ $form.Close() })
     $form.Controls.Add($cancel)
 
     $uninstall.Add_Click({
         $answer = [System.Windows.Forms.MessageBox]::Show(
-            $form, '确定要卸载 mpv PlayKit 吗？', 'mpv PlayKit', 'YesNo', 'Question')
+            $form, (Get-PlayKitText 'confirm'), 'mpv PlayKit', 'YesNo', 'Question')
         if ($answer -ne 'Yes') { return }
         $uninstall.Enabled = $false
         $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
@@ -270,12 +273,12 @@ function Show-Gui {
             Uninstall-PlayKit -KeepData $keepBox.Checked
             $form.Close()
             [System.Windows.Forms.MessageBox]::Show(
-                'mpv PlayKit 已卸载。', 'mpv PlayKit', 'OK', 'Information') | Out-Null
+                (Get-PlayKitText 'uninstalled'), 'mpv PlayKit', 'OK', 'Information') | Out-Null
         } catch {
             $uninstall.Enabled = $true
             $form.Cursor = [System.Windows.Forms.Cursors]::Default
             [System.Windows.Forms.MessageBox]::Show(
-                $form, $_.Exception.Message, '卸载失败', 'OK', 'Error') | Out-Null
+                $form, $_.Exception.Message, (Get-PlayKitText 'remove_failed'), 'OK', 'Error') | Out-Null
         }
     })
 
@@ -297,6 +300,6 @@ try {
         exit 1
     }
     Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '卸载失败', 'OK', 'Error') | Out-Null
+    [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, (Get-PlayKitText 'remove_failed'), 'OK', 'Error') | Out-Null
     exit 1
 }

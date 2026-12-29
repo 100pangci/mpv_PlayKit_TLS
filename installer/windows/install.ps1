@@ -24,6 +24,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'language.ps1')
 $script:ProgId = 'mpv-playkit'
 $script:UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\mpv-playkit'
 
@@ -37,7 +38,7 @@ if ($Silent -and $InstallDir) {
     if ($InstallDir.TrimEnd('\') -ieq $script:PackageRoot.TrimEnd('\')) {
         $InstallDir = $script:PackageRoot
     } elseif ($InstallDir -eq [IO.Path]::GetPathRoot($InstallDir)) {
-        throw '复制安装需要独立的目标文件夹。'
+        throw (Get-PlayKitText 'unique')
     } else {
         $InstallDir = $InstallDir.TrimEnd('\')
     }
@@ -91,7 +92,7 @@ function Invoke-Updater {
     }
     & $updater @Arguments
     if ($LASTEXITCODE -ne 0) {
-        throw "更新器执行失败（退出码 $LASTEXITCODE）：$($Arguments -join ' ')"
+        throw (Get-PlayKitText 'updater_exit' $LASTEXITCODE ($Arguments -join ' '))
     }
     return $true
 }
@@ -114,9 +115,9 @@ function Copy-Package {
                 $oldVersion = ([string]$oldMeta.playkit_version) -replace '[^0-9A-Za-z._-]', '_'
             }
         } catch {
-            Write-Log '无法读取旧版本号，备份目录将标记为 unknown。'
+            Write-Log (Get-PlayKitText 'unknown')
         }
-        Write-Log '正在保存旧版本中的用户配置修改...'
+        Write-Log (Get-PlayKitText 'saving')
         try {
             $captured = Invoke-Updater -Root $targetFull -Arguments @('capture', '--root', $targetFull, '--quiet')
             if (-not $captured) {
@@ -140,10 +141,10 @@ function Copy-Package {
                         Copy-Item -LiteralPath $_.FullName -Destination $destination -Force
                     }
                 }
-                Write-Log "旧版本没有更新器，已把原配置备份到 portable_config\user\backup\pre-update-$oldVersion。"
+                Write-Log (Get-PlayKitText 'backup' $backupRoot)
             }
         } catch {
-            throw "无法保存旧版本的用户配置，安装已停止：$($_.Exception.Message)"
+            throw (Get-PlayKitText 'save_failed' $_.Exception.Message)
         }
     }
 
@@ -263,7 +264,7 @@ namespace PlayKit {
         # SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT
         [PlayKit.ShellAssociations]::SHChangeNotify(0x08000000, 0x2000, [IntPtr]::Zero, [IntPtr]::Zero)
     } catch {
-        Write-Log ('无法通知资源管理器刷新文件关联：{0}' -f $_.Exception.Message)
+        Write-Log (Get-PlayKitText 'refresh' $_.Exception.Message)
     }
 }
 
@@ -308,8 +309,8 @@ function Register-Integration {
     New-Item -Path "$progRoot\DefaultIcon" -Force | Out-Null
     New-Item -Path "$progRoot\shell\open\command" -Force | Out-Null
     New-Item -Path "$progRoot\shell\play\command" -Force | Out-Null
-    Set-ItemProperty -Path $progRoot -Name '(default)' -Value 'mpv PlayKit 媒体文件'
-    Set-ItemProperty -Path $progRoot -Name 'FriendlyTypeName' -Value 'mpv PlayKit 媒体文件'
+    Set-ItemProperty -Path $progRoot -Name '(default)' -Value (Get-PlayKitText 'media')
+    Set-ItemProperty -Path $progRoot -Name 'FriendlyTypeName' -Value (Get-PlayKitText 'media')
     New-ItemProperty -Path $progRoot -Name 'EditFlags' -PropertyType DWord -Value 65536 -Force | Out-Null
     Set-ItemProperty -Path "$progRoot\DefaultIcon" -Name '(default)' -Value "$icon,0"
     # Match mpv's own registration: the default verb is "play"; the duplicate
@@ -317,7 +318,7 @@ function Register-Integration {
     Set-ItemProperty -Path "$progRoot\shell" -Name '(default)' -Value 'play'
     Set-ItemProperty -Path "$progRoot\shell\open" -Name 'LegacyDisable' -Value ''
     Set-ItemProperty -Path "$progRoot\shell\open\command" -Name '(default)' -Value "`"$ExePath`" `"%1`""
-    Set-ItemProperty -Path "$progRoot\shell\play" -Name '(default)' -Value '&Play'
+    Set-ItemProperty -Path "$progRoot\shell\play" -Name '(default)' -Value (Get-PlayKitText 'play')
     Set-ItemProperty -Path "$progRoot\shell\play\command" -Name '(default)' -Value "`"$ExePath`" `"%1`""
 
     $appRoot = Join-Path $classes 'Applications\mpv.exe'
@@ -350,7 +351,7 @@ function Register-Integration {
         $capabilities = 'HKCU:\Software\Clients\Media\mpv-playkit\Capabilities'
         New-Item -Path "$capabilities\FileAssociations" -Force | Out-Null
         Set-ItemProperty -Path $capabilities -Name 'ApplicationName' -Value 'mpv PlayKit'
-        Set-ItemProperty -Path $capabilities -Name 'ApplicationDescription' -Value 'mpv PlayKit media player'
+        Set-ItemProperty -Path $capabilities -Name 'ApplicationDescription' -Value (Get-PlayKitText 'player')
         Set-RegString -KeyPath 'Software\RegisteredApplications' -Name $script:ProgId `
             -Value 'Software\Clients\Media\mpv-playkit\Capabilities'
 
@@ -367,7 +368,7 @@ function Register-Integration {
             try {
                 Set-RegNone -KeyPath 'Software\Classes\Applications\mpv.exe\SupportedTypes' -Name ".$ext"
             } catch {
-                Write-Log "跳过 .$ext 的 SupportedTypes 注册：$($_.Exception.Message)"
+                Write-Log (Get-PlayKitText 'skip_supported' $ext $_.Exception.Message)
             }
             Set-ItemProperty -Path "$capabilities\FileAssociations" -Name ".$ext" -Value $script:ProgId
             try {
@@ -376,21 +377,21 @@ function Register-Integration {
                 # Some file types have protected OpenWithProgids keys (for
                 # example when another player owns them).  Registering the
                 # remaining types must still succeed.
-                Write-Log ('跳过 .{0} 的“打开方式”注册：{1}' -f $ext, $_.Exception.Message)
+                Write-Log (Get-PlayKitText 'skip_open' $ext $_.Exception.Message)
             }
         }
     }
 
     if ($ContextMenu) {
         $fileVerb = 'Software\Classes\*\shell\mpv-playkit'
-        Set-RegString -KeyPath $fileVerb -Name '' -Value '用 mpv PlayKit 播放'
+        Set-RegString -KeyPath $fileVerb -Name '' -Value (Get-PlayKitText 'play_with')
         Set-RegString -KeyPath $fileVerb -Name 'Icon' -Value "$icon,0"
         Set-RegString -KeyPath $fileVerb -Name 'MultiSelectModel' -Value 'Player'
         Set-RegString -KeyPath "$fileVerb\command" -Name '' -Value "`"$ExePath`" `"%1`""
 
         $dirVerb = Join-Path $classes 'Directory\shell\mpv-playkit'
         New-Item -Path "$dirVerb\command" -Force | Out-Null
-        Set-ItemProperty -Path $dirVerb -Name '(default)' -Value '用 mpv PlayKit 播放文件夹'
+        Set-ItemProperty -Path $dirVerb -Name '(default)' -Value (Get-PlayKitText 'play_folder')
         Set-ItemProperty -Path $dirVerb -Name 'Icon' -Value "$icon,0"
         Set-ItemProperty -Path "$dirVerb\command" -Name '(default)' -Value "`"$ExePath`" `"%1`""
     }
@@ -426,20 +427,20 @@ function Install-PlayKit {
     )
 
     if (-not (Test-Path -LiteralPath (Join-Path $Source 'mpv.exe'))) {
-        throw "安装包不完整：找不到 mpv.exe（$Source）"
+        throw (Get-PlayKitText 'missing_mpv' $Source)
     }
     if (-not (Test-Path -LiteralPath (Join-Path $Source 'portable_config'))) {
-        throw "安装包不完整：找不到 portable_config（$Source）"
+        throw (Get-PlayKitText 'missing_config' $Source)
     }
 
     # Registration alone must never rewrite a working portable configuration.
     if ($Source -ine $Target) {
-        Write-Log '正在复制文件...'
+        Write-Log (Get-PlayKitText 'copy')
         Copy-Package -Source $Source -Target $Target
         if (-not (Test-Path -LiteralPath (Join-Path $Target 'updater\playkit-updater.exe'))) {
-            throw '安装包缺少 updater\playkit-updater.exe，无法应用用户配置。'
+            throw (Get-PlayKitText 'missing_helper')
         }
-        Write-Log '正在应用用户配置 patch...'
+        Write-Log (Get-PlayKitText 'apply')
         Invoke-Updater -Root $Target -Arguments @('repair', '--root', $Target, '--quiet') | Out-Null
     }
 
@@ -454,9 +455,19 @@ function Install-PlayKit {
         New-Shortcut -Path (Join-Path $startMenu 'mpv PlayKit.lnk') -TargetPath $exe `
             -WorkingDirectory $Target -IconLocation "$icon,0" -Description 'mpv PlayKit'
         $uninstallScript = Join-Path $Target 'installer\windows\uninstall.ps1'
-        New-Shortcut -Path (Join-Path $startMenu '卸载 mpv PlayKit.lnk') -TargetPath 'powershell.exe' `
+        # Link names are fixed, never read from a translated string or a user value.
+        $removeLink = $script:UninstallLinks[$script:PlayKitColumn]
+        New-Shortcut -Path (Join-Path $startMenu $removeLink) -TargetPath 'powershell.exe' `
             -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$uninstallScript`"" `
-            -WorkingDirectory $Target -IconLocation "$icon,0" -Description '卸载 mpv PlayKit'
+            -WorkingDirectory $Target -IconLocation "$icon,0" -Description (Get-PlayKitText 'remove_title')
+        foreach ($name in $script:UninstallLinks) {
+            if ($name -ne $removeLink) {
+                $previous = Join-Path $startMenu $name
+                if (Test-Path -LiteralPath $previous -PathType Leaf) {
+                    Remove-Item -LiteralPath $previous -Force
+                }
+            }
+        }
     }
 
     if ($DesktopShortcut) {
@@ -465,7 +476,7 @@ function Install-PlayKit {
             -WorkingDirectory $Target -IconLocation "$icon,0" -Description 'mpv PlayKit'
     }
 
-    Write-Log '正在注册快捷方式与右键菜单...'
+    Write-Log (Get-PlayKitText 'register')
     Register-Integration -Target $Target -ExePath $exe -Extensions (Get-MediaExtensions) `
         -ContextMenu $ContextMenu -FileAssociations $FileAssociations `
         -Version $version -Repository $repository
@@ -477,16 +488,18 @@ function Show-Gui {
     [System.Windows.Forms.Application]::EnableVisualStyles()
 
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'mpv PlayKit 安装程序'
+    $form.Text = (Get-PlayKitText 'title')
     $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
     $form.MaximizeBox = $false
     $form.MinimizeBox = $false
     $form.ClientSize = New-Object System.Drawing.Size(560, 340)
+    $form.AutoScaleDimensions = New-Object System.Drawing.SizeF(96, 96)
+    $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
     $form.Font = [System.Drawing.SystemFonts]::MessageBoxFont
 
     $label = New-Object System.Windows.Forms.Label
-    $label.Text = '就地安装，播放器将从以下目录运行。请保留此文件夹。'
+    $label.Text = (Get-PlayKitText 'in_place')
     $label.Location = New-Object System.Drawing.Point(16, 16)
     $label.AutoSize = $true
     $form.Controls.Add($label)
@@ -500,48 +513,48 @@ function Show-Gui {
     $form.Controls.Add($location)
 
     $desktopBox = New-Object System.Windows.Forms.CheckBox
-    $desktopBox.Text = '创建桌面快捷方式'
+    $desktopBox.Text = (Get-PlayKitText 'desktop')
     $desktopBox.Location = New-Object System.Drawing.Point(16, 84)
     $desktopBox.AutoSize = $true
     $desktopBox.Checked = $true
     $form.Controls.Add($desktopBox)
 
     $startBox = New-Object System.Windows.Forms.CheckBox
-    $startBox.Text = '创建开始菜单快捷方式'
+    $startBox.Text = (Get-PlayKitText 'start_menu')
     $startBox.Location = New-Object System.Drawing.Point(16, 112)
     $startBox.AutoSize = $true
     $startBox.Checked = $true
     $form.Controls.Add($startBox)
 
     $contextBox = New-Object System.Windows.Forms.CheckBox
-    $contextBox.Text = '添加“用 mpv PlayKit 播放”右键菜单'
+    $contextBox.Text = (Get-PlayKitText 'context')
     $contextBox.Location = New-Object System.Drawing.Point(16, 140)
     $contextBox.AutoSize = $true
     $contextBox.Checked = $true
     $form.Controls.Add($contextBox)
 
     $assocBox = New-Object System.Windows.Forms.CheckBox
-    $assocBox.Text = '在“打开方式”中注册常见音视频格式'
+    $assocBox.Text = (Get-PlayKitText 'associate')
     $assocBox.Location = New-Object System.Drawing.Point(16, 168)
     $assocBox.AutoSize = $true
     $assocBox.Checked = $true
     $form.Controls.Add($assocBox)
 
     $status = New-Object System.Windows.Forms.Label
-    $status.Text = '安装程序只写入当前用户（HKCU），不需要管理员权限。'
+    $status.Text = (Get-PlayKitText 'user_scope')
     $status.Location = New-Object System.Drawing.Point(16, 206)
-    $status.Size = New-Object System.Drawing.Size(528, 40)
+    $status.Size = New-Object System.Drawing.Size(528, 66)
     $form.Controls.Add($status)
 
     $install = New-Object System.Windows.Forms.Button
-    $install.Text = '安装'
-    $install.Location = New-Object System.Drawing.Point(384, 284)
-    $install.Size = New-Object System.Drawing.Size(76, 32)
+    $install.Text = (Get-PlayKitText 'install')
+    $install.Location = New-Object System.Drawing.Point(316, 284)
+    $install.Size = New-Object System.Drawing.Size(110, 32)
 
     $defaults = New-Object System.Windows.Forms.Button
-    $defaults.Text = '设为默认播放器…'
+    $defaults.Text = (Get-PlayKitText 'default')
     $defaults.Location = New-Object System.Drawing.Point(16, 284)
-    $defaults.Size = New-Object System.Drawing.Size(156, 32)
+    $defaults.Size = New-Object System.Drawing.Size(220, 32)
     $defaults.Visible = $false
     $defaults.Add_Click({
         try {
@@ -549,23 +562,23 @@ function Show-Gui {
             Start-Process -FilePath "ms-settings:defaultapps?registeredAppUser=$app"
         } catch {
             [System.Windows.Forms.MessageBox]::Show(
-                $form, '请手动打开 Windows 设置 → 应用 → 默认应用，再选择 mpv PlayKit。',
-                '无法打开默认应用设置', 'OK', 'Warning') | Out-Null
+                $form, (Get-PlayKitText 'default_manual'),
+                (Get-PlayKitText 'default_failed'), 'OK', 'Warning') | Out-Null
         }
     })
     $form.Controls.Add($defaults)
 
     $cancel = New-Object System.Windows.Forms.Button
-    $cancel.Text = '取消'
-    $cancel.Location = New-Object System.Drawing.Point(468, 284)
-    $cancel.Size = New-Object System.Drawing.Size(76, 32)
+    $cancel.Text = (Get-PlayKitText 'cancel')
+    $cancel.Location = New-Object System.Drawing.Point(434, 284)
+    $cancel.Size = New-Object System.Drawing.Size(110, 32)
     $cancel.Add_Click({ $form.Close() })
     $form.Controls.Add($cancel)
 
     $installerScript = $PSCommandPath
     $worker = @{ Runspace = $null; PowerShell = $null; Result = $null }
     $launchButton = New-Object System.Windows.Forms.Button
-    $launchButton.Text = '运行 mpv'
+    $launchButton.Text = (Get-PlayKitText 'launch')
     $launchButton.Location = $install.Location
     $launchButton.Size = $install.Size
     $launchButton.Visible = $false
@@ -575,7 +588,7 @@ function Show-Gui {
             $form.Close()
         } catch {
             [System.Windows.Forms.MessageBox]::Show(
-                $form, $_.Exception.Message, 'mpv PlayKit 启动失败', 'OK', 'Error') | Out-Null
+                $form, $_.Exception.Message, (Get-PlayKitText 'launch_failed'), 'OK', 'Error') | Out-Null
         }
     })
     $form.Controls.Add($launchButton)
@@ -603,8 +616,8 @@ function Show-Gui {
     $showFailure = {
         param([string]$Message)
         & $setInstalling $false
-        $status.Text = '安装失败。'
-        [System.Windows.Forms.MessageBox]::Show($form, $Message, 'mpv PlayKit 安装失败', 'OK', 'Error') | Out-Null
+        $status.Text = (Get-PlayKitText 'failed')
+        [System.Windows.Forms.MessageBox]::Show($form, $Message, (Get-PlayKitText 'install_failed'), 'OK', 'Error') | Out-Null
     }
 
     $form.Add_FormClosing({
@@ -628,15 +641,15 @@ function Show-Gui {
             return
         }
 
-        $status.Text = '安装完成。'
+        $status.Text = (Get-PlayKitText 'done')
         if ($assocBox.Checked) {
-            $status.Text += "`n未更改默认播放器。可以点击下方按钮，在 Windows 设置中更改。"
+            $status.Text += [Environment]::NewLine + (Get-PlayKitText 'default_unchanged')
             $defaults.Visible = $true
         }
         $form.UseWaitCursor = $false
         $install.Visible = $false
         $launchButton.Visible = $true
-        $cancel.Text = '关闭'
+        $cancel.Text = (Get-PlayKitText 'close')
         $cancel.Enabled = $true
         $form.AcceptButton = $launchButton
         [void]$cancel.Focus()
@@ -645,12 +658,12 @@ function Show-Gui {
     $install.Add_Click({
         $running = @(Get-RunningMpv)
         if ($running.Count -gt 0) {
-            [System.Windows.Forms.MessageBox]::Show($form, '请先关闭正在运行的 mpv PlayKit。', 'mpv PlayKit', 'OK', 'Warning') | Out-Null
+            [System.Windows.Forms.MessageBox]::Show($form, (Get-PlayKitText 'close_first'), 'mpv PlayKit', 'OK', 'Warning') | Out-Null
             return
         }
 
         & $setInstalling $true
-        $status.Text = '正在安装，请稍候...'
+        $status.Text = (Get-PlayKitText 'installing')
         try {
             # Use an STA runspace for WScript.Shell and retain console logging.
             $worker.Runspace = [RunspaceFactory]::CreateRunspace($Host)
@@ -690,7 +703,7 @@ try {
     if ($Silent -or $GuiWorker) {
         $running = @(Get-RunningMpv)
         if ($running.Count -gt 0) {
-            throw 'mpv PlayKit 正在运行，请先关闭后再安装。'
+            throw (Get-PlayKitText 'close_first')
         }
         Install-PlayKit -Source $script:PackageRoot -Target $InstallDir `
             -DesktopShortcut (-not $NoDesktopShortcut) -StartMenuShortcut (-not $NoStartMenuShortcut) `
@@ -712,6 +725,6 @@ try {
         exit 1
     }
     Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'mpv PlayKit 安装失败', 'OK', 'Error') | Out-Null
+    [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, (Get-PlayKitText 'install_failed'), 'OK', 'Error') | Out-Null
     exit 1
 }

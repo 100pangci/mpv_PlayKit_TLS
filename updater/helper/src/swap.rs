@@ -22,33 +22,28 @@ pub struct Layout {
 impl Layout {
     pub fn new(root: &Path) -> Result<Self> {
         let root = fs::canonicalize(root).map_err(|error| {
-            Failure::failed(
-                "找不到 PlayKit 安装目录。",
-                format!("{}: {error}", root.display()),
-            )
+            Failure::failed("error.root_missing", format!("{}: {error}", root.display()))
         })?;
         if !root.is_dir() {
             return Err(Failure::failed(
-                "PlayKit 安装路径不是目录。",
+                "error.root_type",
                 format!("{}", root.display()),
             ));
         }
         let parent = root.parent().ok_or_else(|| {
             Failure::blocked(
-                "不能直接在文件系统根目录更新 PlayKit。",
+                "error.root_fs",
                 format!("{} has no parent directory", root.display()),
             )
         })?;
         let name = root
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or_else(|| {
-                Failure::blocked("PlayKit 安装目录名无效。", format!("{}", root.display()))
-            })?
+            .ok_or_else(|| Failure::blocked("error.root_name", format!("{}", root.display())))?
             .to_string();
         if name.is_empty() || name == "." || name == ".." {
             return Err(Failure::blocked(
-                "PlayKit 安装目录名无效。",
+                "error.root_name",
                 format!("{}", root.display()),
             ));
         }
@@ -107,7 +102,7 @@ impl Drop for InstallLock {
 pub fn acquire_lock(layout: &Layout) -> Result<InstallLock> {
     try_acquire_lock(layout)?.ok_or_else(|| {
         Failure::blocked(
-            "另一个更新正在进行，请稍后重试。",
+            "error.busy",
             format!("{}: lock is held", layout.lock_path().display()),
         )
     })
@@ -124,18 +119,13 @@ pub fn try_acquire_lock(layout: &Layout) -> Result<Option<InstallLock>> {
         .write(true)
         .truncate(false)
         .open(&path)
-        .map_err(|error| {
-            Failure::blocked(
-                "无法创建更新锁文件。",
-                format!("{}: {error}", path.display()),
-            )
-        })?;
+        .map_err(|error| Failure::blocked("error.lock", format!("{}: {error}", path.display())))?;
     match file.try_lock_exclusive() {
         Ok(()) => {}
         Err(error) if lock_is_contended(&error) => return Ok(None),
         Err(error) => {
             return Err(Failure::blocked(
-                "另一个更新正在进行，请稍后重试。",
+                "error.busy",
                 format!("{}: {error}", path.display()),
             ))
         }
@@ -176,7 +166,7 @@ pub fn check_writable(path: &Path) -> Result<()> {
             Ok(())
         }
         Err(error) => Err(Failure::blocked(
-            "PlayKit 安装目录不可写，请把程序放在有写权限的位置或手动更新。",
+            "error.root_readonly",
             format!("{}: {error}", path.display()),
         )),
     }
@@ -202,7 +192,7 @@ pub fn spawn_detached_worker(args: &[OsString]) -> Result<u32> {
     fs::copy(&exe, &worker).map_err(|error| {
         let _ = remove_dir_all_retry(&temp_root);
         Failure::failed(
-            "无法启动更新器。",
+            "error.start",
             format!("copy {} -> {}: {error}", exe.display(), worker.display()),
         )
     })?;
@@ -239,7 +229,7 @@ pub fn spawn_detached_worker(args: &[OsString]) -> Result<u32> {
         Err(error) => {
             let _ = remove_dir_all_retry(&temp_root);
             Err(Failure::failed(
-                "无法启动更新器。",
+                "error.start",
                 format!("{}: {error}", worker.display()),
             ))
         }
@@ -288,7 +278,7 @@ pub fn wait_for_process(pid: u32, timeout: Duration) -> Result<()> {
         }
         if started.elapsed() >= timeout {
             return Err(Failure::blocked(
-                "播放器仍在运行，更新尚未安装。请退出播放器后重试。",
+                "error.running",
                 format!("pid {pid} still alive after {}s", timeout.as_secs()),
             ));
         }
@@ -431,13 +421,12 @@ pub fn perform_swap(layout: &Layout, staged_package: &Path) -> Result<()> {
     }
     if layout.previous.exists() {
         if layout.previous.is_dir() {
-            remove_dir_all_retry(&layout.previous).map_err(|error| {
-                Failure::blocked("无法清理上一次更新保留的备份目录。", error.detail)
-            })?;
+            remove_dir_all_retry(&layout.previous)
+                .map_err(|error| Failure::blocked("error.backup_dir", error.detail))?;
         } else {
             fs::remove_file(&layout.previous).map_err(|error| {
                 Failure::blocked(
-                    "无法清理上一次更新保留的备份文件。",
+                    "error.backup_file",
                     format!("{}: {error}", layout.previous.display()),
                 )
             })?;
@@ -445,14 +434,14 @@ pub fn perform_swap(layout: &Layout, staged_package: &Path) -> Result<()> {
     }
     rename_retry(&layout.root, &layout.previous).map_err(|error| {
         Failure::failed(
-            "无法替换当前安装，更新已中止。",
+            "error.replace",
             format!("rename current -> previous: {}", error.detail),
         )
     })?;
     if let Err(error) = rename_retry(staged_package, &layout.root) {
         let restore = rename_retry(&layout.previous, &layout.root);
         return Err(Failure::failed(
-            "无法安装新版本，已尝试恢复原安装。",
+            "error.restore",
             match restore {
                 Ok(()) => format!(
                     "rename staged -> current failed: {}; current restored",
@@ -476,13 +465,13 @@ pub fn perform_swap(layout: &Layout, staged_package: &Path) -> Result<()> {
 pub fn check_rollback(layout: &Layout) -> Result<()> {
     if !layout.previous.is_dir() {
         return Err(Failure::blocked(
-            "没有可回滚的上一个版本。",
+            "error.rollback_missing",
             format!("{} does not exist", layout.previous.display()),
         ));
     }
     if !layout.previous.join("playkit-version.json").is_file() {
         return Err(Failure::blocked(
-            "上一个版本的备份不完整，无法回滚。",
+            "error.rollback_incomplete",
             format!("{}", layout.previous.display()),
         ));
     }
@@ -495,14 +484,14 @@ pub fn perform_rollback(layout: &Layout) -> Result<Option<PathBuf>> {
     let failed = layout.failed_path();
     rename_retry(&layout.root, &failed).map_err(|error| {
         Failure::failed(
-            "无法回滚，当前安装保持不变。",
+            "error.rollback_unchanged",
             format!("rename current -> failed: {}", error.detail),
         )
     })?;
     if let Err(error) = rename_retry(&layout.previous, &layout.root) {
         let restore = rename_retry(&failed, &layout.root);
         return Err(Failure::failed(
-            "回滚失败。",
+            "error.rollback",
             match restore {
                 Ok(()) => format!(
                     "rename previous -> current failed: {}; current restored",
@@ -540,7 +529,7 @@ pub fn relaunch(layout: &Layout, platform: &str) -> Result<()> {
     };
     if !executable.is_file() {
         return Err(Failure::failed(
-            "找不到播放器程序，请手动启动。",
+            "error.player_missing",
             format!("{}", executable.display()),
         ));
     }
@@ -568,7 +557,7 @@ pub fn relaunch(layout: &Layout, platform: &str) -> Result<()> {
     }
     command.spawn().map_err(|error| {
         Failure::failed(
-            "无法重新启动播放器，请手动启动。",
+            "error.relaunch",
             format!("{}: {error}", executable.display()),
         )
     })?;

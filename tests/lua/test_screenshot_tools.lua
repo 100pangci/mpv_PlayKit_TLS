@@ -13,6 +13,9 @@ end
 local CONFIG_ROOT = "/tmp/playkit-screenshot-tools/portable_config"
 local DESKTOP_ROOT = "/tmp/playkit-screenshot-tools/desktop"
 local CWD = "/tmp/playkit-screenshot-tools/cwd"
+local ui_path = (os.getenv("PLAYKIT_TEST_ROOT") or ".") .. "/tests/lua/ui_fixture.lua"
+local ui = dofile(ui_path)
+local t = ui.module("local")
 local TEST_OPTIONS = {}
 
 local state = {
@@ -29,6 +32,7 @@ local FS = {}
 
 local function expand(value)
 	local text = tostring(value or "")
+	if text == "~~/playkit/i18n.lua" then return ui_path end
 	if text == "~~" or text == "~~/" then return CONFIG_ROOT end
 	if text == "~~desktop/" then return DESKTOP_ROOT end
 	if text:sub(1, 3) == "~~/" then
@@ -160,10 +164,10 @@ local utils_stub = {
 	get_env = function() return nil end,
 }
 
-package.preload["mp"] = function() return mp_stub end
-package.preload["mp.msg"] = function() return mp_stub.msg end
-package.preload["mp.options"] = function() return options_stub end
-package.preload["mp.utils"] = function() return utils_stub end
+package.loaded["mp"] = mp_stub
+package.loaded["mp.msg"] = mp_stub.msg
+package.loaded["mp.options"] = options_stub
+package.loaded["mp.utils"] = utils_stub
 
 -- Loading must never open a file.  dofile() uses the C file API, so replacing
 -- the Lua io.open function can safely detect script-level file access.
@@ -760,6 +764,38 @@ ok(M.build_ffmpeg_stitch_args({
 	direction = "hstack",
 	format = "png",
 }) == nil, "ffmpeg stitch needs two inputs")
+
+-- A pending capture must report its own outcome even across translated UI.
+FS[DESKTOP_ROOT] = { is_dir = true }
+mp_stub.get_property_number = function(prop, default)
+	if prop == "time-pos" then return 10 end
+	return default
+end
+state.message_video()
+state.message_cancel()
+eq(state.osd[#state.osd].text, t("shot_cancel"), "single capture cancellation")
+state.message_video()
+state["event_end-file"]()
+eq(state.osd[#state.osd].text, t("shot_switched"), "file change cancels pending capture")
+state.message_burst("3", "1", "subtitles")
+state.message_cancel()
+eq(state.osd[#state.osd].text, t("burst_cancel"), "burst cancellation")
+state.message_burst("3", "1", "video")
+state["event_end-file"]()
+eq(state.osd[#state.osd].text, t("burst_switched"), "file change stops burst")
+for _, timer in ipairs(state.timers) do ok(timer.killed, "capture timers must be cancelled") end
+state.message_cancel()
+eq(state.osd[#state.osd].text, t("shot_idle"), "no capture remains")
+state.message_region("broken")
+eq(state.osd[#state.osd].text, t("region_error", t("region_syntax")), "invalid region OSD")
+M.settings.directory = DESKTOP_ROOT .. "/100%{画面}%s"
+FS[M.settings.directory] = { is_dir = true }
+M.settings.capture_delay = 0
+state.message_video()
+local shot = state.commands[#state.commands]
+eq(shot[1], "screenshot-to-file", "native screenshot")
+eq(state.osd[#state.osd].text, t("shot_saved", shot[2]), "saved path is literal")
+ok(state.osd[#state.osd].text:find("100%{画面}%s", 1, true), "path should not be interpreted")
 
 if failures > 0 then
 	io.stderr:write(string.format("%d test(s) failed\n", failures))

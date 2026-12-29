@@ -7,6 +7,8 @@
 -- Frames are cached per file and time bucket, then shown with overlay-add.
 
 local mp = require "mp"
+local ui = dofile(mp.command_native({ "expand-path", "~~/playkit/i18n.lua" }))
+local t = ui.module("local")
 local msg = require "mp.msg"
 local utils = require "mp.utils"
 local mp_options = require "mp.options"
@@ -290,7 +292,7 @@ local function hide_overlay()
 end
 
 local function pointer_position()
-	local touches = mp.get_property_native("touch-pos")
+	local touches = platform == "windows" and mp.get_property_native("touch-pos")
 	local touch = touches and touches[1]
 	if touch then return { x = touch.x, y = touch.y, hover = true } end
 	return mp.get_property_native("mouse-pos")
@@ -615,7 +617,9 @@ local function on_thumb(time, x, y)
 end
 
 mp.observe_property("mouse-pos", "native", on_pointer_change)
-mp.observe_property("touch-pos", "native", on_pointer_change)
+if platform == "windows" then
+	mp.observe_property("touch-pos", "native", on_pointer_change)
+end
 mp.observe_property("focused", "bool", function(_, focused)
 	if focused == false then clear_preview() end
 end)
@@ -656,10 +660,10 @@ mp.add_key_binding(nil, "toggle", function()
 	clear_preview()
 	if state.enabled_by_user then
 		if available() then send_info(state.width, state.height) end
-		mp.osd_message("缩略图预览已开启", 2)
+		mp.osd_message(t("thumb_on"), 2)
 	else
 		stop_worker()
 		send_info(0, 0)
-		mp.osd_message("缩略图预览已关闭", 2)
+		mp.osd_message(t("thumb_off"), 2)
 	end
 end)

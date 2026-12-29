@@ -1,0 +1,23 @@
+{
+  "Autoload": "自动加载",
+  "Check for updates": "检查更新",
+  "Checking for updates": "正在检查更新",
+  "Close": "关闭",
+  "Drop files or URLs to play here": "将文件或网址拖到这里播放",
+  "Get clipboard error. See console for details.": "读取剪贴板失败，请查看控制台了解详情。",
+  "Get clipboard error: %s": "读取剪贴板失败：%s",
+  "Nothing to copy": "没有可复制的内容",
+  "Open changelog": "查看更新日志",
+  "Remaining downloads today: %s": "今天剩余下载次数：%s",
+  "Resets in: %s": "距重置还有 %s",
+  "Set clipboard error. See console for details.": "写入剪贴板失败，请查看控制台了解详情。",
+  "Set clipboard error: %s": "写入剪贴板失败：%s",
+  "Shuffle": "随机播放",
+  "Shuffle OFF": "已关闭随机播放",
+  "Shuffle ON": "已开启随机播放",
+  "Stream quality": "流媒体画质",
+  "Toggle to disable.": "再次选择即可停用。",
+  "Uninitialized button \"%s\"": "按钮“%s”尚未初始化",
+  "Up to date": "已是最新版本",
+  "Update available": "有可用更新"
+}

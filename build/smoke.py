@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -68,6 +69,75 @@ def write_window_video(path: Path) -> None:
     path.write_bytes(header + b"".join(frames))
 
 
+def smoke_languages(
+    player: list[str | Path], *, stage: Path, home: Path, platform: str, timeout: int,
+    env: dict[str, str], options: list[str],
+) -> None:
+    # Work on a copy: the tests actually save preferences and emulate patched
+    # menus. A second --config-dir also overrides the Linux launcher default.
+    cfg = home / "portable_config"
+    shutil.copytree(stage / "portable_config", cfg)
+    tests = ROOT / "tests/lua"
+    isolated = [
+        *player, f"--config-dir={cfg}",
+        *(opt for opt in options if not opt.startswith("--frames=")),
+        "--idle=yes", "--pause", "--keep-open=yes", "--msg-level=all=info",
+    ]
+    runtime = {**env, "PLAYKIT_TEST_CONFIG": str(cfg), "PLAYKIT_TEST_ROOT": str(ROOT)}
+    for test, marker in (("test_language", "LOCALE_OK"), ("test_local_ui", "LOCAL_UI_SMOKE_OK")):
+        run_test([*isolated, "--load-scripts=no", f"--script={tests / (test + '.lua')}"],
+                 cwd=home, env=runtime, timeout=timeout, required_output=marker)
+
+    first, second = home / "工具.y4m", home / "播放.y4m"
+    write_window_video(first)
+    shutil.copyfile(first, second)
+    for code in ("en", "zh-Hans", "zh-Hant", "ja"):
+        run_test([*isolated, "--load-scripts=no", f"--script-opts-append=playkit-language={code}",
+                  f"--script={tests / 'smoke_eisa.lua'}", first],
+                 cwd=home, env=runtime, timeout=timeout, required_output=f"EISA_LANGUAGE_OK {code}")
+
+    with (cfg / "input.conf").open("a", encoding="utf-8") as handle:
+        handle.write('\n# show-text "custom" #! 工具 > 播放\n')
+    menu = cfg / "menu.conf"
+    text = menu.read_text(encoding="utf-8").replace("退出mpv (&Q)", '工具\tshow-text "custom"\n退出mpv (&Q)')
+    menu.write_text(text, encoding="utf-8", newline="\n")
+    with (cfg / "scripts/uosc/main.lua").open("a", encoding="utf-8") as handle:
+        handle.write("\ndofile(" + json.dumps((tests / "smoke_language.lua").as_posix(), ensure_ascii=False) + ")\n")
+
+    def exercise(override: str, expected: str, mode: str, save: str = "",
+                 locale: str = "C.UTF-8", preferred: str = "") -> None:
+        params = [f"--script-opts-append=playkit-language={override}"] if override else []
+        session = {**runtime, "PLAYKIT_EXPECT": expected, "PLAYKIT_MODE": mode,
+                   "LC_ALL": locale, "LANGUAGE": preferred}
+        session.pop("PLAYKIT_LC_MESSAGES", None)
+        if save:
+            session["PLAYKIT_CHOOSE"] = save
+        else:
+            session.pop("PLAYKIT_CHOOSE", None)
+        output = run_test([*isolated, *params, first, second], cwd=home, env=session, timeout=timeout,
+                          required_output="MENU_LANGUAGE_OK")
+        log(next(line for line in output.splitlines() if "MENU_LANGUAGE_OK" in line))
+
+    preference = cfg / "user/data/language.txt"
+    exercise("", "system", "auto")
+    if platform == "linux-x64":
+        exercise("", "ja", "auto", locale="ja_JP.UTF-8")
+        exercise("", "zh-Hans", "auto", locale="zh_CN.UTF-8")
+        exercise("", "zh-Hant", "auto", locale="de_DE.UTF-8", preferred="fr:zh_HK:en")
+        exercise("", "en", "auto", preferred="ja")
+    if preference.exists():
+        fail("automatic detection wrote a preference")
+    for code in ("zh-Hans", "zh-Hant", "ja", "en"):
+        exercise(code, code, code, "ja" if code == "en" else "")
+    exercise("", "ja", "ja")
+    exercise("auto", "system", "auto")
+    exercise("zh-Hant", "zh-Hant", "zh-Hant")
+    exercise("", "ja", "ja", "auto")
+    exercise("", "system", "auto")
+    if preference.read_text(encoding="utf-8").strip() != "auto":
+        fail("restoring automatic mode failed")
+
+
 def smoke_touch(
     player: list[str | Path],
     *,
@@ -90,6 +160,7 @@ def smoke_touch(
         **env,
         "PLAYKIT_TEST_ROOT": str(ROOT),
         "PLAYKIT_TOUCH_MODULE_DIR": str(module_dir),
+        "PLAYKIT_TEST_CONFIG": str(stage / "portable_config"),
     }
     replay = run_test(
         [
@@ -170,6 +241,28 @@ def smoke_touch(
     log("touch real-window video, screenshot modes and paused frame steps ok")
     if "TOUCH_WINDOW_SMOKE_FAIL" in output:
         fail(f"touch window smoke reported failure:\n{output[-4000:]}")
+
+    # Real mouse/keyboard dispatch and window state, with both capture
+    # destinations and the burst queue outside the stage and user's Desktop.
+    captures_dir = home / "controls"
+    captures_dir.mkdir()
+    control_config = home / "control-config"
+    shutil.copytree(stage / "portable_config", control_config)
+    run_test(
+        [
+            mpv, f"--config-dir={control_config}", "--vo=gpu-next", "--no-audio", "--force-window=yes",
+            "--keep-open=yes", "--pause", "--border=yes", "--ontop=no", "--geometry=960x540",
+            *real_config_options, "--script-opts-append=playkit-language=ja",
+            f"--screenshot-directory={captures_dir}",
+            f"--script-opts-append=screenshot_tools-directory={captures_dir}",
+            "--script-opts-append=screenshot_tools-queue_file=~~/user/control-queue.jsonl",
+            "--script-opts-append=screenshot_tools-burst_count=12",
+            "--script-opts-append=screenshot_tools-burst_interval=0.2",
+            f"--script={ROOT / 'tests/lua/smoke_controls.lua'}", "--msg-level=all=info", sample,
+        ],
+        cwd=home, timeout=timeout, env=env, required_output="CONTROLS_OK",
+    )
+    log("right-click menu, keyboard, PiP and burst cancellation ok")
 
 
 def smoke_thumbnail(
@@ -303,6 +396,8 @@ def main(argv: list[str] | None = None) -> int:
 
         log(version.partition(" Copyright")[0].splitlines()[0] if version else "mpv --version")
         run_test([*player, *runtime_options, sample], cwd=stage, timeout=args.timeout, env=env)
+        smoke_languages(player, stage=stage, home=home, platform=args.platform,
+                        timeout=args.timeout, env=env, options=runtime_options)
         # Exercise the actual input dispatch with all packaged scripts present.
         # Use a fresh log, separate from the ordinary playback smoke above.
         run_test(
@@ -317,13 +412,15 @@ def main(argv: list[str] | None = None) -> int:
         )
         # Exercise the packaged Lua with controlled timers, media and worker
         # responses. No live update or shutdown of an installed player.
-        run_test(
-            [
-                *player, *runtime_options, "--load-scripts=no",
-                f"--script={ROOT / 'tests/lua/smoke_update_check.lua'}", sample,
-            ],
-            cwd=stage, timeout=args.timeout, env=env,
-        )
+        for language in ("en", "zh-Hans", "zh-Hant", "ja"):
+            run_test(
+                [
+                    *player, *runtime_options, "--load-scripts=no",
+                    f"--script-opts-append=playkit-language={language}",
+                    f"--script={ROOT / 'tests/lua/smoke_update_check.lua'}", sample,
+                ],
+                cwd=stage, timeout=args.timeout, env=env,
+            )
         smoke_thumbnail(player, stage=stage, home=home, timeout=args.timeout, env=env)
         smoke_touch(player, stage=stage, platform=args.platform, home=home, timeout=args.timeout, env=env)
         if args.platform == "linux-x64":
