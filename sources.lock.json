@@ -3074,7 +3074,7 @@
             "url": "https://raw.githubusercontent.com/swarn/fzy-lua/e457e9b39292f4cb052735c706673da573209a0e/LICENSE"
           },
           {
-            "commit": "330d25ff55c749046051370a2afe5cd045e8f9fe",
+            "commit": "9e1367639770b376749e9f5daaac807fce0fd03a",
             "license": "MPL-2.0",
             "path": "MPL-2.0.txt",
             "repository": "po5/thumbfast",
@@ -3082,7 +3082,7 @@
             "sha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",
             "size": 16726,
             "source_path": "LICENSE",
-            "url": "https://raw.githubusercontent.com/po5/thumbfast/330d25ff55c749046051370a2afe5cd045e8f9fe/LICENSE"
+            "url": "https://raw.githubusercontent.com/po5/thumbfast/9e1367639770b376749e9f5daaac807fce0fd03a/LICENSE"
           }
         ],
         "parts": [
@@ -3208,7 +3208,7 @@
       "version": "2026.12.12"
     }
   },
-  "generated_at": "2026-12-29T16:06:01Z",
+  "generated_at": "2027-01-01T13:41:31Z",
   "inputs_hash": "bcbce99d3f7fddf34e2ff755b28fabfb992e82455b095f27d71a0dcb5041d750",
   "repository": "100pangci/mpv_PlayKit_TLS",
   "schema": 1
